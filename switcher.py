@@ -52,9 +52,11 @@ class View:
     counts: tuple = ()
     options: tuple = ()
     chat_size: tuple = ()
+    total: int = 0
 
     @property
     def completed(self):
+        """Completed tasks still signalled on the orb, excluding native reads."""
         return self.counts[0] if self.counts else sum(item.completed for item in self.items)
 
     @property
@@ -72,14 +74,15 @@ def project(identity, profile, catalog, rows, problem=""):
     cfg = profile.get("notifications", {})
     options = (cfg.get("enabled", True), cfg.get("mode", "B") == "A",
                cfg.get("preview", False), profile.get("sound", True))
+    total = sum(int(row.get("completed", 0)) for row in rows.values())
     if prefs["compact"]:
         # The orb has no conversation targets. Neither sorting the catalog nor
         # publishing its names is necessary until someone opens the list.
-        completed = sum(int(row.get("completed", 0)) for row in rows.values())
+        completed = sum(int(row.get("signals", row.get("completed", 0))) for row in rows.values())
         running = sum(row.get("status") == "running" for row in rows.values())
         return View(owner, True, True, tuple(prefs["position"] or ()),
                     problem=bool(problem), counts=(completed, running), options=options,
-                    chat_size=chat_size)
+                    chat_size=chat_size, total=total)
     # Dashboard order is stable while replies stream in. Untracked chats stay
     # reachable without adding them to the dashboard or inspecting their logs.
     order = [tid for tid in profile["ids"] if tid in catalog]
@@ -102,10 +105,10 @@ def project(identity, profile, catalog, rows, problem=""):
         status = row.get("status", "unknown") if tid in rows else "untracked"
         if row.get("flag") and status not in ("aborted", "error", "running"):
             status = "attention"
-        items.append(Item(tid, name, model, combo, status, int(row.get("completed", 0)),
+        items.append(Item(tid, name, model, combo, status, int(row.get("signals", row.get("completed", 0))),
                           row.get("context", "")))
     return View(owner, True, prefs["compact"], tuple(prefs["position"] or ()),
-                tuple(items), bool(problem), options=options, chat_size=chat_size)
+                tuple(items), bool(problem), options=options, chat_size=chat_size, total=total)
 
 
 def fit_chat(size, work, scale):
@@ -235,7 +238,8 @@ class Layout:
                 if index and self.view.options and not self.view.options[0]:
                     return ""
                 return OPTIONS[index][0]
-            if 179 <= x < WIDTH - 10 and 218 <= y < 252 and self.view.owner and self.view.completed:
+            if (179 <= x < WIDTH - 10 and 218 <= y < 252 and self.view.owner
+                    and (self.view.total or self.view.completed)):
                 return "clearCount"
             return "exit" if 14 <= x < WIDTH - 14 and 270 <= y < 306 else ""
         if self.mode == "chat":

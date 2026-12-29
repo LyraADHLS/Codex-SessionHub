@@ -115,6 +115,17 @@ class SwitcherTests(unittest.TestCase):
             if not compact:
                 self.assertEqual([it.completed for it in view.items], [2, 3, 0])
 
+    def test_read_signals_disappear_in_both_modes_and_settings_can_still_reset_total(self):
+        profile = dict(ids=["a"], floating=sw.preferences({}), threadKeys={})
+        for compact in (True, False):
+            profile["floating"]["compact"] = compact
+            view = sw.project({"id": "u"}, profile, {"a": {"title": "test"}},
+                              {"a": dict(completed=3, signals=0, status="completed")})
+            self.assertEqual((view.completed, view.total), (0, 3))
+            self.assertEqual(sw.Layout(view, mode="settings").hit(202, 233), "clearCount")
+            if not compact:
+                self.assertEqual(view.items[0].completed, 0)
+
     def test_orb_projection_counts_only_and_ignores_titles(self):
         profile = dict(ids=["one"], floating=sw.preferences({"enabled": True}))
         catalog = dict(one={"title": "private"}, extra={"title": "private two"})

@@ -193,9 +193,9 @@ def _settings(c, layout, hover, notice, saving):
     if notice or not v.owner:
         c.text(notice or "连接后可更改提醒选项", 15, 219, w - 30, 32, 11, 0xFFB28D, False, 1)
     else:
-        c.text(f"本次已完成 {v.completed} 项", 19, 219, w - 96, 32, 12, FAINT)
+        c.text(f"本次已完成 {v.total or v.completed} 项", 19, 219, w - 96, 32, 12, FAINT)
         c.text("清零", w - 68, 219, 54, 32, 12,
-               (ICE if hover == "clearCount" else AQUA) if v.completed else 0x667490, False, 1)
+               (ICE if hover == "clearCount" else AQUA) if v.total or v.completed else 0x667490, False, 1)
     c.box(14, 270, w - 28, 36, 0x542939 if hover == "exit" else 0x2D1E2C, 8)
     c.text("完全退出", 14, 270, w - 28, 36, 13, 0xFFABB8, True, 1)
 
@@ -302,5 +302,5 @@ def draw(c, art, layout, hover="", notice="", alert=None, chat=None, saving=(), 
             c.text(glyph, x, y - 2, 28, FOOTER, 21, AQUA if ok else 0x465574, False, 1)
         c.text(f"{layout.page + 1} / {layout.pages}", w - 81, y, 48, FOOTER, 11, ICE, True, 1)
     else:
-        label = f"执行中 {v.running}" + (f"  ·  完成 {v.completed}" if v.completed else "")
+        label = f"执行中 {v.running}" + (f"  ·  待看 {v.completed}" if v.completed else "")
         c.text(label if v.items else "等待同步", 100, y, w - 115, FOOTER, 11, FAINT, False, 2)

@@ -11,6 +11,7 @@
 | 想修改的部分 | 源码入口 | 先看这些测试 |
 | --- | --- | --- |
 | 完成计数与进度提醒 | [notices.py](notices.py) 的 `Cursor.parse`、`Inbox.observe` 和 [engine.py](engine.py) 的 `check_signals` | [事件去重](tests/test_notices.py)、[主流程](tests/test_engine.py) |
+| 原窗口已读同步 | [receipts.py](receipts.py) 读取本机标记，[notices.py](notices.py) 的 `Inbox.reconcile` 撤回对应提醒 | [已读边界与多会话](tests/test_receipts.py) |
 | 悬浮球与对话框 | [switcher.py](switcher.py)、[floatwindow.py](floatwindow.py)、[floatpaint.py](floatpaint.py)、[popups.py](popups.py) | [布局](tests/test_switcher.py)、[窗口](tests/test_floatwindow.py) |
 | 消息排版与链接 | [typography.py](typography.py)、[nativereader.py](nativereader.py)、[references.py](references.py)、[web/reader.js](web/reader.js) | [排版](tests/test_typography.py)、[点击](tests/test_nativereader.py)、[目标校验](tests/test_references.py) |
 | 对话归属与读取 | [account.py](account.py)、[threads.py](threads.py)、[history.py](history.py)、[rounds.py](rounds.py) | [身份核验](tests/test_account.py)、[轮次读取](tests/test_threads.py) |
@@ -19,7 +20,7 @@
 
 ## 本地验证
 
-在 Windows 上打开仓库根目录。运行程序只依赖 Python 标准库。前端测试还需要能运行 `node --test` 的 Node.js。1.17.0 本地验证环境为 Windows 11、Python 3.13.5、Node.js 24.21.0、Codex CLI 0.180.0-alpha.5.1。
+在 Windows 上打开仓库根目录。运行程序只依赖 Python 标准库。前端测试还需要能运行 `node --test` 的 Node.js。1.18.0 本地验证环境为 Windows 11、Python 3.13.5、Node.js 24.21.0、Codex CLI 0.180.0-alpha.5.1。
 
 先跑不依赖真实账号的测试。使用合成消息、临时目录和模拟队列，部分用例会创建隐藏的 Windows 控件或使用本机回环端口。
 

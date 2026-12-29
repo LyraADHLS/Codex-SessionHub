@@ -268,9 +268,9 @@ class ThreadReaderTests(unittest.TestCase):
         self.append(event("turn_aborted", turn_id="two"))
         events = list(history.notice_events("example", self.owner, start, end))
         self.assertEqual(list(notices.Cursor(start, initial).parse(events, "A", final)),
-                         [("实时进度", "progress"), ("任务完成", "complete")])
+                         [("实时进度", "progress", "one"), ("任务完成", "complete", "one")])
         self.assertEqual(list(notices.Cursor(start, initial).parse(events, "B", final)),
-                         [("任务完成", "complete")])
+                         [("任务完成", "complete", "one")])
         more = list(history.notice_events("example", self.owner, end, self.read()["log_end"]))
         self.assertEqual([p["type"] for p in more], ["turn_aborted"])
         with self.assertRaises((ValueError, history.HistoryError)):

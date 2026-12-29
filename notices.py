@@ -59,6 +59,7 @@ class Notice:
     text: str
     at: int
     demo: bool = False
+    turn_id: str = ""
 
     @cached_property
     def excerpt(self):
@@ -69,9 +70,9 @@ class Notice:
                     text=self.excerpt if preview else "", at=self.at, tid=self.tid)
 
 
-def make(owner, row, kind, text):
+def make(owner, row, kind, text, turn_id=""):
     return Notice(uuid.uuid4().hex, owner, row["id"], row["title"], row.get("model") or "",
-                  kind, clip(text), int(time.time()))
+                  kind, clip(text), int(time.time()), turn_id=turn_id)
 
 
 def sample(owner, mode):
@@ -82,7 +83,7 @@ def sample(owner, mode):
 
 
 class Cursor:
-    """One account-scoped log tail. Counts never depend on reading or alert settings."""
+    """Keep the lifetime total separate from this run's outstanding signals."""
 
     def __init__(self, offset, row):
         self.offset = offset
@@ -91,6 +92,9 @@ class Cursor:
         self.ended = set()
         self.children = set()
         self.completed = 0
+        self.signals = set()
+        self.watching = set()
+        self.checked = None
         self.seen = deque(maxlen=128)
         self.last = None
         self.final = ""
@@ -103,6 +107,7 @@ class Cursor:
         # A partial append or sharing violation cannot commit half a batch.
         new = copy(self)
         new.ended, new.children, new.seen = self.ended.copy(), self.children.copy(), self.seen.copy()
+        new.signals, new.watching = self.signals.copy(), self.watching.copy()
         return new
 
     def parse(self, events, mode, row):
@@ -133,11 +138,14 @@ class Cursor:
                 self.lifecycle = True
                 if status == "completed":
                     self.completed += 1
+                    self.signals.add(turn)
+                    self.watching.add(turn)
+                    self.checked = None
                     if mode != "off":
                         text = payload.get("last_agent_message")
                         text = clip(text) if isinstance(text, str) else ""
                         final = self.final if not self.turn or self.turn == turn else ""
-                        batch.append((COMPLETE, text or final or "任务已完成。"))
+                        batch.append((COMPLETE, text or final or "任务已完成。", turn))
                 if self.turn == turn:
                     self.final = ""
                 continue
@@ -169,7 +177,11 @@ class Cursor:
                 # Persistent may publish several final_answer items before it ends.
                 self.final = clip(text)
             elif role == "progress" and mode == "A":
-                batch.append((PROGRESS, clip(text)))
+                source = turn or self.turn
+                if source and source not in self.watching:
+                    self.watching.add(source)
+                    self.checked = None
+                batch.append((PROGRESS, clip(text), source))
         return batch
 
 
@@ -210,7 +222,39 @@ class Inbox:
         if self.post:
             self.post("forget", (self.owner, tid))
 
-    def observe(self, row, end, config):
+    def reconcile(self, row, boundary):
+        """Withdraw native reads even when no new bytes were appended to the log."""
+        tid = row["id"]
+        cur = self.cursors.get(tid)
+        read = set()
+        if cur and cur.watching and boundary and cur.checked != boundary:
+            read, resolved = boundary.covered(tid, cur.watching)
+            cur.checked = boundary if resolved else None
+            if read:
+                cur.signals.difference_update(read)
+                cur.watching.difference_update(read)
+                self.recent = deque((n for n in self.recent
+                                     if n.tid != tid or n.turn_id not in read), maxlen=LIMIT)
+                if self.post:
+                    # Include cards still on screen or queued after recent history overflow.
+                    self.post("read", (self.owner, (tid, frozenset(read))))
+        row["signals"] = len(cur.signals) if cur else 0
+        return read
+
+    def observe(self, row, end, config, boundary=None):
+        fresh = self._advance(row, end, config)
+        read = self.reconcile(row, boundary)
+        notified = False
+        for kind, text, turn in fresh:
+            if turn in read:
+                continue
+            note = make(self.owner, row, kind, text, turn)
+            self.recent.appendleft(note)
+            self.post("show", (note, config.copy(), False))
+            notified = True
+        return notified
+
+    def _advance(self, row, end, config):
         """Start at launch or selection, even if an old profile has read positions."""
         tid = row["id"]
         old = self.cursors.get(tid)
@@ -218,7 +262,7 @@ class Inbox:
         if old:
             row["scanned"] = old.offset
         if end is None:
-            return False
+            return ()
         if old is None:
             since = self.starting.get(tid)
             start = end
@@ -226,7 +270,7 @@ class Inbox:
                 try:
                     start = history.launch_offset(tid, self.owner, end, since)
                 except (OSError, sqlite3.Error):
-                    return False
+                    return ()
                 except (ValueError, KeyError, TypeError, history.HistoryError):
                     pass
             self.starting.pop(tid, None)
@@ -237,34 +281,32 @@ class Inbox:
             cur = Cursor(end, row)
             cur.ended.update(old.ended)
             cur.completed = old.completed
+            cur.signals = old.signals.copy()
+            cur.watching = cur.signals.copy()
             self.cursors[tid] = cur
             row["scanned"] = end
-            return False
+            return ()
         if end == old.offset:
-            return False
+            return ()
         cur = old.staged()
         mode = mode_for(config, tid) if self.post else "off"
         try:
             events = history.notice_events(tid, self.owner, old.offset, end)
             fresh = cur.parse(events, mode, row)
         except (OSError, sqlite3.Error, history.HistoryError):
-            return False
+            return ()
         except (ValueError, KeyError, TypeError):
             # Re-establish a boundary rather than replay a replaced log.
             self.forget(tid)
             old.offset = end
             row["scanned"] = end
-            return False
+            return ()
         cur.offset = end
         self.cursors[tid] = cur
         row.update(completed=cur.completed, scanned=end)
         if cur.rewound:
             self.forget(tid)
-        for kind, text in fresh:
-            note = make(self.owner, row, kind, text)
-            self.recent.appendleft(note)
-            self.post("show", (note, config.copy(), False))
-        return bool(fresh)
+        return fresh
 
     def find(self, key):
         return next((n for n in self.recent if n.key == key and n.owner == self.owner), None)

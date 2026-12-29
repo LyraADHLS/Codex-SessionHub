@@ -15,6 +15,7 @@ import history
 import keymap
 import notices
 import pictures
+import receipts
 import references
 import rounds
 import switcher
@@ -171,8 +172,9 @@ class Engine:
             require(self.identity and self.identity["id"] == owner and not self.stop.is_set())
             for cursor in self.inbox.cursors.values():
                 cursor.completed = 0
+                cursor.signals.clear()
             for row in self.rows.values():
-                row["completed"] = 0
+                row["completed"] = row["signals"] = 0
             self.publish_floating()
 
     def attach(self, who):
@@ -261,18 +263,20 @@ class Engine:
         keys = [i for i in self.profile["ids"] if i in self.catalog]
         self.queue = pending(keys)
         self.inbox.restrict(keys)
+        boundaries = receipts.lookup(owner, keys)
         notified = False
         for i in keys:
             if only is not None and i not in only and i in previous:
                 cached = previous[i]
                 self.rows[i] = dict(cached, pending=(
                     len(self.queue[i]) if self.queue is not None else None))
+                self.inbox.reconcile(self.rows[i], boundaries.get(i))
                 continue
             row = samples[i] if periodic else threads.inspect_thread(i, owner)
             row.pop("owner", None)
             old = previous.get(i, {})
             end = row.pop("log_end", None)
-            notified |= self.inbox.observe(row, end, self.profile["notifications"])
+            notified |= self.inbox.observe(row, end, self.profile["notifications"], boundaries.get(i))
             row["pending"] = len(self.queue[i]) if self.queue is not None else None
             row["context"] = context_key(row)
             if row.get("extra_refs"):
@@ -309,19 +313,26 @@ class Engine:
             cursors = self.inbox.cursors
             offsets = {tid: cur.offset for tid, cur in cursors.items() if tid in self.rows}
             changes = threads.changed_ends(self.identity["id"], offsets)
+            watching = {tid for tid in offsets if cursors[tid].watching}
+            boundaries = receipts.lookup(self.identity["id"], watching | changes.keys())
             notified, refresh = False, []
+            for tid in watching - changes.keys():
+                self.inbox.reconcile(self.rows[tid], boundaries.get(tid))
             for tid, end in changes.items():
                 sample = self.rows[tid].copy()
-                notified |= self.inbox.observe(sample, end, self.profile["notifications"])
+                notified |= self.inbox.observe(sample, end, self.profile["notifications"],
+                                               boundaries.get(tid))
                 self.rows[tid]["completed"] = sample["completed"]
+                self.rows[tid]["signals"] = sample["signals"]
                 if cursors[tid].offset == end and cursors[tid].lifecycle:
                     refresh.append(tid)
             self._sound(notified)
             if refresh:
                 # Only lifecycle transitions need a new task status and preview.
                 # An unchanged offset cannot produce a second notification.
-                self.publish_floating()
                 self.scan(only=refresh)
+            elif watching or changes:
+                self.publish_floating()
 
     def snapshot(self):
         with self.lock:

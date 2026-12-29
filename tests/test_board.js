@@ -38,3 +38,13 @@ test("only this run’s completed tasks contribute to the dashboard total", () =
   assert.equal(board.completedTotal([]), 0);
   assert.equal(board.completedTotal([{completed: 100}, {completed: 23}]), 123);
 });
+
+test("native reads remove the highlight without lowering the session total", () => {
+  const row = { status: "completed", completed: 3, signals: 1 };
+  assert.equal(board.signals(row), 1);
+  assert.equal(board.rank(row), 2);
+  row.signals = 0;
+  assert.equal(board.signals(row), 0);
+  assert.equal(board.rank(row), board.rank({ status: "completed" }));
+  assert.equal(board.completedTotal([row]), 3);
+});

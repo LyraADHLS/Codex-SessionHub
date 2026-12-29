@@ -225,6 +225,30 @@ class OrbTests(unittest.TestCase):
             self.assertEqual(p.mode, "orb")
             p.engine.quick_send.assert_not_called()
 
+    def test_native_read_withdraws_active_and_queued_cards_by_turn_only(self):
+        p = self.panel
+        cfg = notices.settings(dict(seconds=0))
+        p.chat.drafts["a"] = ("keep this draft", [])
+        with patch.object(p, "_bounds"), patch.object(p, "_submit"):
+            for tid, turn in (("a", "first"), ("b", "first"), ("a", "second"), ("a", "third")):
+                note = notices.make("demo", dict(id=tid, title=tid), notices.COMPLETE, "ok", turn)
+                p.receive("show", (note, cfg, False))
+            p.receive("read", ("foreign", ("a", {"first", "third"})))
+            self.assertEqual(p.alert[0].tid, "a")
+            self.assertEqual(len(p.alerts), 3)
+            p.receive("read", ("demo", ("a", {"first", "third"})))
+            self.assertEqual(p.alert[0].tid, "b")
+            self.assertEqual([n.turn_id for n, _ in p.alerts], ["second"])
+            p.receive("read", ("demo", ("b", {"first"})))
+            self.assertEqual(p.alert[0].turn_id, "second")
+            p.receive("read", ("demo", ("a", {"second"})))
+            self.assertEqual(p.mode, "orb")
+            self.assertFalse(p.alerts)
+            self.assertIsNone(p.alert)
+            self.assertEqual(p.chat.drafts["a"][0], "keep this draft")
+            p.u.SetForegroundWindow.assert_not_called()
+            p.engine.quick_send.assert_not_called()
+
     def test_switch_off_progress_and_mute_flush_only_matching_cards(self):
         p = self.panel
         note = notices.make("demo", dict(id="a", title="test"), notices.PROGRESS, "text")

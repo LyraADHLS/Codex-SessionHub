@@ -458,7 +458,7 @@ class Conversation:
         yield "native", "原会话 ↗", (11, box.toolbar + 2, 76, 28), "link"
         others = sum(it.completed for it in self.panel.view.items if it.tid != self.note.tid)
         if others:
-            yield "others", f"其他对话已完成 {others} 项 ›", (90, box.toolbar + 2, w - 180, 28), "link"
+            yield "others", f"其他对话待看 {others} 项 ›", (90, box.toolbar + 2, w - 180, 28), "link"
         if self.view and not self.pending:
             yield "refresh", "刷新", (w - 79, box.toolbar + 2, 66, 28), "link"
         for i in range(len(self.images)):

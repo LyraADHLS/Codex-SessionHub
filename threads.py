@@ -28,13 +28,13 @@ def _home():
     return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve()
 
 
-def _db(home):
+def _db(home, *, timeout=1):
     versions = [(int(m[1]), path) for path in home.glob("state_*.sqlite")
                 if (m := re.fullmatch(r"state_(\d+)\.sqlite", path.name))]
     if not versions:
         raise FileNotFoundError("未找到 Codex 本地对话数据库")
     database = max(versions)[1]
-    return sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=1)
+    return sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=timeout)
 
 
 def _names(home):

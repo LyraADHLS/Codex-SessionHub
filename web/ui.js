@@ -245,7 +245,7 @@ function render() {
           esc(r.title) +
           "</span>" +
           grow +
-          (r.completed ? '<span class="fresh" title="本次运行已完成的任务数">' + Number(r.completed) + "</span>" : "") +
+          (SessionHubBoard.signals(r) ? '<span class="fresh" title="待查看的已完成任务">' + SessionHubBoard.signals(r) + "</span>" : "") +
           '<i class="dot ' +
           r.status +
           '"></i>',

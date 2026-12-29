@@ -263,7 +263,7 @@ class Panel:
                 self.warn("对话暂不可用" if action == "switch" else "未能保存设置")
             elif action == "switch" and self.mode == "list":
                 self.enter("orb")
-        elif kind in ("restrict", "forget", "settings", "dismiss"):
+        elif kind in ("restrict", "forget", "settings", "dismiss", "read"):
             owner, value = data if kind != "dismiss" else (data, None)
             if owner != self.owner:
                 return
@@ -278,6 +278,9 @@ class Panel:
             if kind in ("restrict", "forget"):
                 self.chat.clear(keep)
             def retained(note):
+                if kind == "read":
+                    read_tid, read_turns = value
+                    return note.tid != read_tid or note.turn_id not in read_turns
                 return keep(note.tid) and not (
                     kind == "settings" and note.kind == notices.PROGRESS
                     and notices.mode_for(value, note.tid) != "A")
@@ -553,7 +556,7 @@ class Panel:
         elif self.mode == "chat":
             self.chat.click(target)
         elif self.mode == "settings" and target == "clearCount":
-            if self.view.owner and self.view.completed:
+            if self.view.owner and (self.view.total or self.view.completed):
                 self._submit("clearCount")
         elif self.mode == "settings" and target in dict(OPTIONS):
             if self.view.owner and target not in self.saving:

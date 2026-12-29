@@ -45,7 +45,7 @@ const SessionHubNotices = (() => {
       <fieldset id="ntFields">
         <label class="ntHeading ntProgress" for="ntProgress">
           <span><b>实时进度提醒</b>
-          <small>开启后也会弹出进度。只有主任务完成时，悬浮球数字才会加 1。</small></span>
+          <small>进度不计数。主任务完成后，在 Codex 读过的提醒会自动收起。</small></span>
           <input type="checkbox" role="switch" id="ntProgress" aria-label="实时进度提醒" ${c.mode === "A" ? "checked" : ""}>
         </label>
         <div class="ntChoices">
@@ -88,7 +88,7 @@ const SessionHubNotices = (() => {
     $("#ntTest").disabled = !c.enabled;
     $("#ntHint").textContent = c.enabled
       ? "主任务完成时提醒一次，约每 " + state.signalSeconds + " 秒检查一次"
-      : "已关闭弹窗和提示音，悬浮球仍统计本次完成数";
+      : "已关闭弹窗和提示音，悬浮球仍显示待查看的完成数";
     for (const el of $$("[data-nt-thread]")) {
       el.options[0].textContent = "跟随全局";
       el.classList.toggle("ntCustom", !!el.value && el.value !== "off");
@@ -191,7 +191,7 @@ const SessionHubNotices = (() => {
       </div>
       <div id="noticeContent">${settings(state)}
       <section id="ntRecent" hidden>
-       <div class="ntHeading"><small>仅保留本次运行最近 60 条，退出即清空。</small>
+       <div class="ntHeading"><small>最多保留 60 条。Codex 已读后自动移除，退出即清空。</small>
        <button class="link" id="ntClear">清空提醒</button></div>
        <div id="ntList"></div>
       </section></div>

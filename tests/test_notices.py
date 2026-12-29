@@ -26,7 +26,7 @@ class NotificationTests(unittest.TestCase):
         self.config = notices.settings({"mode": "A"})
 
     def parse(self, mode, *events):
-        return list(self.cursor.parse(events, mode, self.row))
+        return [(kind, text) for kind, text, _ in self.cursor.parse(events, mode, self.row)]
 
     def test_defaults_overrides_pause_and_validation(self):
         c = notices.settings()

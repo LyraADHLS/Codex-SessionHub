@@ -54,6 +54,7 @@ class EngineTests(unittest.TestCase):
                              for r in entries if r["id"] in selected}
 
         mock(engine.threads, "poll_threads", poll)
+        mock(engine.receipts, "lookup", lambda owner, ids: {})
         mock(engine, "pending", lambda ids: {i: self.queue[i][:] for i in ids})
         mock(engine.account, "get_account", self.fake_account)
         mock(engine.account, "cli_path", lambda: "mock-codex")

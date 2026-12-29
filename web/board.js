@@ -5,12 +5,13 @@
 const SessionHubBoard = (() => {
   const attention = (r) =>
     !!r.flag || ["error", "aborted", "stale", "unknown"].includes(r.status);
+  const signals = (r) => Number(r.signals ?? r.completed ?? 0);
   const rank = (r) => {
     if (r.status === "error" || r.status === "aborted") return 0;
     if (r.flag) return 1;
-    if (r.completed && r.status === "completed") return 2;
+    if (signals(r) && r.status === "completed") return 2;
     if (attention(r)) return 3;
-    if (r.completed) return 4;
+    if (signals(r)) return 4;
     return r.status === "running" ? 5 : 6;
   };
   const filters = {
@@ -58,7 +59,7 @@ const SessionHubBoard = (() => {
         active = id;
         arrange();
       };
-      if (id === "news") b.title = "本次启动后完成的任务数。查看不扣减，重启后清零。";
+      if (id === "news") b.title = "本次完成总数。原会话已读后，悬浮球角标减少，这里保留统计。";
       if (id === "focus")
         b.title = "按最新消息里的提问、受阻提示或异常状态筛选。请以原文为准。";
       if (id === "results")
@@ -349,8 +350,8 @@ const SessionHubBoard = (() => {
         get(".queued").textContent = r.pending > 0 ? "排队 " + r.pending : "";
         const read = get('[data-a="history"].quietLink');
         read.textContent = "查看";
-        read.classList.toggle("newLink", !!r.completed);
-        el.classList.toggle("hasCompletions", !!r.completed);
+        read.classList.toggle("newLink", !!signals(r));
+        el.classList.toggle("hasCompletions", !!signals(r));
         updateDraft();
       };
       return c;
@@ -420,6 +421,6 @@ const SessionHubBoard = (() => {
     }
     return { sync, reset, reply, filter, borrow };
   }
-  return { mount, rank, plain, attention, completedTotal };
+  return { mount, rank, plain, attention, completedTotal, signals };
 })();
 if (typeof module === "object" && module.exports) module.exports = SessionHubBoard;
