@@ -19,3 +19,23 @@ sessions/
 .idea/
 Thumbs.db
 Desktop.ini
+
+# Local exports, credentials and machine-specific artifacts
+*.zip
+*.7z
+*.rar
+*.msi
+*.pfx
+*.p12
+*.key
+*.pem
+*.db
+*.db-shm
+*.db-wal
+*.dmp
+*.lnk
+*.bak
+*.local
+.pytest_cache/
+.coverage
+htmlcov/
