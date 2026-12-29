@@ -11,6 +11,7 @@ from contextlib import closing
 from pathlib import Path
 
 import account
+import activity
 import history
 import keymap
 import notices
@@ -83,8 +84,8 @@ def enqueue(rpc, tid, body, images):
 
 
 class Engine:
-    def __init__(self, folder, register=None, float_changed=None, notify=None):
-        self.inbox = notices.Inbox(notify)
+    def __init__(self, folder, register=None, float_changed=None, notify=None, fullscreen=None):
+        self.inbox = notices.Inbox(notify, fullscreen)
         self.floating_view = switcher.View(enabled=True, compact=True)
         self.float_changed = float_changed
         self.folder = Path(folder)
@@ -156,7 +157,8 @@ class Engine:
         with self.lock:
             require(self.identity and self.identity["id"] == owner and not self.stop.is_set(),
                     "当前账号已变化，请重新打开设置。")
-            require(key in ("enabled", "progress", "preview", "sound") and type(value) is bool)
+            require((key in ("enabled", "progress", "preview", "sound", "updates") and type(value) is bool)
+                    or (key == "quiet" and value in notices.QUIET_MODES))
             prefs = self.profile
             cfg = dict(prefs["notifications"])
             if key == "progress":
@@ -420,7 +422,10 @@ class Engine:
                     config = notices.settings(data.get("notifications"), strict=True)
                 except ValueError as exc:
                     raise Invalid(str(exc)) from None
-                self.inbox.post("show", (notices.sample(owner, config["mode"]), config, False))
+                if self.inbox.light_only(config):
+                    config["lightOnly"] = True
+                sample = notices.sample(owner, "B" if config.get("lightOnly") else config["mode"])
+                self.inbox.post("show", (sample, config, False))
                 return "已在悬浮球上显示示例，不会发送消息。"
             if op == "clear":
                 self.inbox.recent.clear()
@@ -430,7 +435,16 @@ class Engine:
             note = self.inbox.find(data.get("key"))
             require(note and note.tid in self.rows, "通知已过期，请刷新列表。")
             self.inbox.post("show", (note, self.profile["notifications"].copy(), True))
-            return "已在悬浮球里打开回复。"
+            return "已请求打开原会话。" if note.kind in activity.REQUESTS else "已在悬浮球里打开对话。"
+
+    def open_request(self, owner, key):
+        """Only an explicit click on a live question may navigate to its own thread."""
+        with self.lock:
+            note = self.inbox.find(key)
+            require(note and note.owner == owner and note.kind in activity.REQUESTS
+                    and note.tid in self.rows and self.rows[note.tid].get("activity") == note.kind,
+                    "这条提醒已结束。")
+            return self.switch_thread(owner, note.tid)
 
     def quick_view(self, note):
         """Read the latest public turn for the orb, never the full conversation."""
@@ -640,7 +654,9 @@ class Engine:
                 p["notifications"], p["sound"] = before
                 raise Invalid("通知设置保存失败，原设置已保留。") from None
             if self.inbox.post and before[0] != config:
+                self.inbox.apply_settings(self.rows, config)
                 self.inbox.post("settings", (self.identity["id"], config.copy()))
+                self.publish_floating()
             self.revision += 1
             return
         elif action == "prefs":

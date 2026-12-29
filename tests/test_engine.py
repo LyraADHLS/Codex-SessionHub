@@ -209,7 +209,7 @@ class EngineTests(unittest.TestCase):
         other.orb_option(owner, "preview", True)
         other.orb_option(owner, "enabled", False)
         other.orb_option(owner, "sound", True)
-        self.assertEqual(other.floating_view.options, (False, True, True, True))
+        self.assertEqual(other.floating_view.options, (False, True, True, True, True, "auto"))
         current = json.loads(file.read_text(encoding="utf8"))
         self.assertEqual(current["notifications"],
                          dict(previous["notifications"], enabled=False, preview=True))
@@ -221,7 +221,7 @@ class EngineTests(unittest.TestCase):
         with patch.object(other, "save", side_effect=OSError):
             with self.assertRaises(engine.Invalid):
                 other.orb_option(owner, "sound", False)
-        self.assertEqual(other.floating_view.options, (False, True, True, True))
+        self.assertEqual(other.floating_view.options, (False, True, True, True, True, "auto"))
         self.assertTrue(other.profile["sound"])
 
     def test_orb_never_changes_completion_count_during_reading(self):
@@ -306,6 +306,37 @@ class EngineTests(unittest.TestCase):
         self.action("manage", ids=[self.two])
         self.assertFalse(e.inbox.recent)
         self.assertFalse(self.sent)
+
+    def test_orb_notification_preferences_and_click_only_question_navigation(self):
+        e, owner = self.e, self.user["id"]
+        e.inbox.post = Mock()
+        for mode in ("always", "never", "auto"):
+            e.orb_option(owner, "quiet", mode)
+            self.assertEqual(e.floating_view.options[-1], mode)
+        e.orb_option(owner, "updates", False)
+        with self.assertRaises(engine.Invalid):
+            e.orb_option(owner, "quiet", True)
+        e.orb_option(owner, "updates", True)
+        row = self.rows[self.one]
+        row["log_end"] = 10
+        e.scan()
+        row.update(log_end=20)
+        with patch.object(engine.history, "notice_events", return_value=[
+                dict(type="request_user_input", call_id="a", turn_id=row["turn_id"])]), \
+                patch.object(e, "switch_thread") as navigate:
+            e.scan()
+            note = e.inbox.recent[0]
+            navigate.assert_not_called()
+            with self.assertRaises(engine.Invalid):
+                e.open_request(self.other["id"], note.key)
+            e.open_request(owner, note.key)
+            navigate.assert_called_once_with(owner, self.one)
+            e.orb_option(owner, "updates", False)
+            self.assertFalse(e.rows[self.one]["activity"])
+            with self.assertRaises(engine.Invalid):
+                e.open_request(owner, note.key)
+            self.assertFalse(self.sent)
+            self.rpc.assert_not_called()
 
     def test_sample_recent_and_clear_never_call_queue(self):
         e = self.e

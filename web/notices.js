@@ -2,7 +2,12 @@
 
 // Keep edits local while the dashboard continues to poll for new activity.
 const SessionHubNotices = (() => {
-  const modeName = (mode) => mode === "A" ? "完成和进度" : "仅任务完成";
+  const modeName = (c) => [
+    "任务完成",
+    c.mode === "A" && "进度",
+    c.updates && "提问与异常",
+    c.quiet === "always" && "只亮灯",
+  ].filter(Boolean).join(" · ");
   const options = (choices, chosen) =>
     choices
       .map(
@@ -48,8 +53,22 @@ const SessionHubNotices = (() => {
           <small>进度不计数。主任务完成后，在 Codex 读过的提醒会自动收起。</small></span>
           <input type="checkbox" role="switch" id="ntProgress" aria-label="实时进度提醒" ${c.mode === "A" ? "checked" : ""}>
         </label>
+        <label class="ntHeading ntProgress" for="ntUpdates">
+          <span><b>提问与异常</b>
+          <small>提问、授权请求、失败或中断时，无声提示 3 秒。仅任务完成或静音的对话除外。</small></span>
+          <input type="checkbox" role="switch" id="ntUpdates" aria-label="提问与异常" ${c.updates ? "checked" : ""}>
+        </label>
         <div class="ntChoices">
-          <label>停留时间<select id="ntSeconds">${options(
+          <label class="ntWide">只亮灯<select id="ntQuiet">${options(
+            [
+              ["auto", "全屏时"],
+              ["always", "始终"],
+              ["never", "关闭"],
+            ],
+            c.quiet,
+          )}</select></label>
+          <small class="ntWide ntLightHint">球边短暂亮起，不弹窗、不响铃。进度只记在最近提醒。</small>
+          <label class="ntWide">停留时间<select id="ntSeconds">${options(
             [
               [3, "3 秒"],
               [6, "6 秒"],
@@ -71,6 +90,8 @@ const SessionHubNotices = (() => {
     return {
       enabled: $("#ntEnabled").checked,
       mode: $("#ntProgress").checked ? "A" : "B",
+      updates: $("#ntUpdates").checked,
+      quiet: $("#ntQuiet").value,
       seconds: +$("#ntSeconds").value,
       corner: state.notifications.corner,
       preview: $("#ntPreview").checked,
@@ -86,6 +107,8 @@ const SessionHubNotices = (() => {
     const c = read();
     $("#ntFields").disabled = !c.enabled;
     $("#ntTest").disabled = !c.enabled;
+    $("#ntTest span").textContent = c.quiet === "always" ? "预览灯光" : "预览提醒";
+    $("#ntSeconds").disabled = $("#ntSound").disabled = c.quiet === "always";
     $("#ntHint").textContent = c.enabled
       ? "主任务完成时提醒一次，约每 " + state.signalSeconds + " 秒检查一次"
       : "已关闭弹窗和提示音，悬浮球仍显示待查看的完成数";
@@ -96,11 +119,12 @@ const SessionHubNotices = (() => {
   }
 
   function recent(n) {
+    const link = n.native ? "原会话 ↗" : "查看对话";
     return `<article class="ntThread">
       ${tile(n)}<div class="ntInfo"><b class="ellipsis" title="${esc(n.title)}">${esc(n.title)}</b>
       <small>${esc([n.kind, when(n.at), n.model && SessionHubRefs.model(n)].filter(Boolean).join(" · "))}</small>
       ${n.text ? '<div class="ntExcerpt">' + esc(n.text) + "</div>" : ""}</div>
-      <button class="link" data-nt-open="${esc(n.key)}" aria-label="在球中回复 ${esc(n.title)}">在球中回复</button>
+      <button class="link" data-nt-open="${esc(n.key)}" aria-label="${link} ${esc(n.title)}">${link}</button>
     </article>`;
   }
 
@@ -113,7 +137,7 @@ const SessionHubNotices = (() => {
       .setAttribute("d", icons[enabled ? "bell" : "muted"]);
     bell.title =
       "消息通知 · " +
-      (enabled ? modeName(s.notifications.mode) : "已暂停") +
+      (enabled ? modeName(s.notifications) : "已暂停") +
       (notes.length ? " · 最近 " + notes.length + " 条" : "");
     bell.classList.toggle("withNews", enabled && notes.length > 0);
     if (!modal.open || !$("#noticePane")) return;
@@ -198,7 +222,7 @@ const SessionHubNotices = (() => {
       <div id="ntFeedback" role="status"></div></div>`,
       '<button class="link" id="ntTest">' +
         icon("bell") +
-        "预览提醒</button>" +
+        "<span>预览提醒</span></button>" +
         btn("ok", "保存设置", "btn primary"),
       () =>
         call("notifications", {

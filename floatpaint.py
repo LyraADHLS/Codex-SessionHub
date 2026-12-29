@@ -3,22 +3,24 @@ import ctypes as C
 from ctypes import wintypes as W
 from functools import lru_cache
 
-from switcher import OPTIONS, HEADER, ROW, FOOTER
+import activity
+from switcher import OPTIONS, OPTIONS_TOP, OPTION_HEIGHT, OPTIONS_END, QUIET_LABELS, HEADER, ROW, FOOTER
 from winpaint import Artwork, bind
 
 INK, MUTED, VIOLET = 0x1A2540, 0x64728A, 0x5444D6
 WASH, DIVIDER = 0xF3F2FF, 0xE9ECF4
 NIGHT, EDGE, ICE, FAINT = 0x0D111C, 0x282F47, 0xEDF4FF, 0xA1B1CF
 AQUA, LILAC, MINT = 0x87DEFF, 0xC1ADFF, 0x6BF1C6
+AMBER, ROSE = 0xFFD092, 0xFFA4AD
 COLORS = {
     "running": ("执行中", 0x12302F, MINT),
     "completed": ("任务完成", 0x1C2538, 0xBACAE6),
-    "attention": ("需留意", 0x36291F, 0xFFD092),
+    "attention": ("有更新", 0x36291F, 0xFFD092),
     "aborted": ("已中断", 0x3A2330, 0xFFA4AD),
     "error": ("有错误", 0x3A2330, 0xFFA4AD),
     "stale": ("久未更新", 0x36291F, 0xFFD092),
     "untracked": ("原会话 ↗", 0x181F2F, 0x9DABC6),
-    "unknown": ("待确认", 0x1F243A, LILAC),
+    "unknown": ("状态未知", 0x1F243A, LILAC),
 }
 
 
@@ -133,9 +135,21 @@ def badge_width(label):
     return 25 if len(label) > 2 else 18 if label else 0
 
 
-def _orb(c, art, view, notice):
+def accent(kind):
+    if kind in activity.REQUESTS:
+        return AMBER
+    if kind in activity.UPDATES:
+        return ROSE
+    return AQUA if kind == "任务完成" else LILAC
+
+
+def _orb(c, art, view, notice, glow=""):
     c.box(0, 0, 44, 44, 0x040611)
-    if not art.paint(c.dc, "mark", 0, 0, c.width, c.height):
+    inset = c.px(2) if glow else 0
+    if glow:
+        c.dot(0, 0, 44, 44, accent(glow))
+        c.dot(1.5, 1.5, 41, 41, 0x040611)
+    if not art.paint(c.dc, "mark", inset, inset, c.width - inset*2, c.height - inset*2):
         c.logo(9, 9, 26)
     label = badge(view, notice)
     if label:
@@ -178,26 +192,32 @@ def _settings(c, layout, hover, notice, saving):
         return
     opts = v.options or (False,) * len(OPTIONS)
     for i, (key, label) in enumerate(OPTIONS):
-        y = 53 + i * 40
+        y = OPTIONS_TOP + i * OPTION_HEIGHT
         active = v.owner and (not i or opts[0])
         if hover == key and active:
-            c.box(10, y + 1, w - 20, 38, 0x1A263D, 8)
-        c.text(label, 19, y, 127, 40, 13, ICE if active else FAINT)
+            c.box(10, y + 1, w - 20, OPTION_HEIGHT - 2, 0x1A263D, 8)
+        c.text(label, 19, y, 127, OPTION_HEIGHT, 13, ICE if active else FAINT)
+        if key == "quiet":
+            choice = QUIET_LABELS.get(opts[i], "全屏时") if i < len(opts) else "全屏时"
+            c.text(choice + "  ›", 125, y, w - 145, OPTION_HEIGHT, 13,
+                   AQUA if active and key not in saving else FAINT, True, 2)
+            continue
         if i == 0 and v.owner:
-            detail = ("含进度" if opts[1] else "仅完成") if opts[0] else "已关闭"
-            c.text(detail, 123, y, 56, 40, 11, LILAC, False, 2)
-        on = active and opts[i]
-        c.box(w - 54, y + 11, 35, 19, 0x455278 if key in saving else AQUA if on else 0x35415C, 9.5)
-        c.dot(w - 35 if on else w - 51, y + 14, 13, 13, NIGHT if on else ICE)
-    c.box(14, 214, w - 28, 1, EDGE)
+            detail = ("含进度" if opts[1] else "已开启") if opts[0] else "已关闭"
+            c.text(detail, 123, y, 56, OPTION_HEIGHT, 11, LILAC, False, 2)
+        on = active and (i >= len(opts) or opts[i])
+        c.box(w - 54, y + 9, 35, 19, 0x455278 if key in saving else AQUA if on else 0x35415C, 9.5)
+        c.dot(w - 35 if on else w - 51, y + 12, 13, 13, NIGHT if on else ICE)
+    c.box(14, OPTIONS_END, w - 28, 1, EDGE)
+    y = OPTIONS_END + 5
     if notice or not v.owner:
-        c.text(notice or "连接后可更改提醒选项", 15, 219, w - 30, 32, 11, 0xFFB28D, False, 1)
+        c.text(notice or "连接后可更改提醒选项", 15, y, w - 30, 32, 11, 0xFFB28D, False, 1)
     else:
-        c.text(f"本次已完成 {v.total or v.completed} 项", 19, 219, w - 96, 32, 12, FAINT)
-        c.text("清零", w - 68, 219, 54, 32, 12,
+        c.text(f"本次已完成 {v.total or v.completed} 项", 19, y, w - 96, 32, 12, FAINT)
+        c.text("清零", w - 68, y, 54, 32, 12,
                (ICE if hover == "clearCount" else AQUA) if v.total or v.completed else 0x667490, False, 1)
-    c.box(14, 270, w - 28, 36, 0x542939 if hover == "exit" else 0x2D1E2C, 8)
-    c.text("完全退出", 14, 270, w - 28, 36, 13, 0xFFABB8, True, 1)
+    c.box(14, OPTIONS_END + 53, w - 28, 36, 0x542939 if hover == "exit" else 0x2D1E2C, 8)
+    c.text("完全退出", 14, OPTIONS_END + 53, w - 28, 36, 13, 0xFFABB8, True, 1)
 
 
 def _alert(c, art, layout, hover, alert, queued):
@@ -209,27 +229,29 @@ def _alert(c, art, layout, hover, alert, queued):
         c.logo(14, 18, 34)
     c.text(note.title, 61, 7, w - 102, 22, 14, ICE, True)
     _icon(c, "collapse", "×", w - 34, hover)
-    detail = note.excerpt[:140] if prefs["preview"] else note.kind
+    preview = prefs["preview"] and note.kind not in activity.UPDATES
+    detail = note.excerpt[:140] if preview else note.kind
     if not detail:
         detail = "新消息"
-    if queued and prefs["preview"]:
+    if queued and preview:
         detail = note.kind + " · " + detail
-    ink = MINT if note.kind == "任务完成" else LILAC
-    c.text(detail, 61, 29, w - 83, 17, 11, FAINT if prefs["preview"] else ink)
+    ink = accent(note.kind)
+    c.text(detail, 61, 29, w - 83, 17, 11, FAINT if preview else ink)
     if queued:
         c.text(f"下一条 ({queued})  ›", w - 99, 45, 82, 19, 11,
                ICE if hover == "nextAlert" else AQUA, True, 2)
-    elif prefs["preview"]:
+    elif preview:
         c.text(note.kind, w - 86, 45, 68, 19, 11, ink, False, 2)
-    c.text("查看示例" if note.demo else "查看并回复  ›", 61, 45, w - 83, 19, 11,
+    link = "原会话  ↗" if note.kind in activity.REQUESTS else "查看对话  ›"
+    c.text("查看示例" if note.demo else link, 61, 45, w - 83, 19, 11,
            ICE if hover == "read" else AQUA, True)
 
 
-def draw(c, art, layout, hover="", notice="", alert=None, chat=None, saving=(), queued=0):
+def draw(c, art, layout, hover="", notice="", alert=None, chat=None, saving=(), queued=0, glow=""):
     """Paint one static frame for the current surface of the orb window."""
     v, w, h = layout.view, layout.width, layout.height
     if layout.mode == "orb":
-        _orb(c, art, v, notice)
+        _orb(c, art, v, notice, glow)
         return
     c.box(0, 0, w, h, 0x03050D)
     c.box(1, 1, w - 2, h - 2, 0x455278, 13)
@@ -272,6 +294,8 @@ def draw(c, art, layout, hover="", notice="", alert=None, chat=None, saving=(), 
         if item.combo:
             c.text(item.combo, 127, top + 23, w - 143, 16, 11, LILAC, False, 2)
         label, bg, fg = COLORS.get(item.status, COLORS["unknown"])
+        if item.activity in activity.REQUESTS:
+            label, bg, fg = item.activity, 0x36291F, AMBER
         if chat and item.tid in chat.drafts:
             label = "发送中" if item.tid in chat.sending else "有草稿"
             bg, fg = 0x31294D, LILAC

@@ -4,11 +4,11 @@
 // one chat to another. No draft is written to disk or to browser storage.
 const SessionHubBoard = (() => {
   const attention = (r) =>
-    !!r.flag || ["error", "aborted", "stale", "unknown"].includes(r.status);
+    !!r.activity || !!r.flag || ["error", "aborted", "stale", "unknown"].includes(r.status);
   const signals = (r) => Number(r.signals ?? r.completed ?? 0);
   const rank = (r) => {
     if (r.status === "error" || r.status === "aborted") return 0;
-    if (r.flag) return 1;
+    if (r.activity || r.flag) return 1;
     if (signals(r) && r.status === "completed") return 2;
     if (attention(r)) return 3;
     if (signals(r)) return 4;
@@ -16,7 +16,7 @@ const SessionHubBoard = (() => {
   };
   const filters = {
     all: ["全部", () => true],
-    focus: ["需处理", attention],
+    focus: ["有提示", attention],
     news: ["本次完成", (r) => r.completed],
     results: [
       "有链接",
@@ -61,7 +61,7 @@ const SessionHubBoard = (() => {
       };
       if (id === "news") b.title = "本次完成总数。原会话已读后，悬浮球角标减少，这里保留统计。";
       if (id === "focus")
-        b.title = "按最新消息里的提问、受阻提示或异常状态筛选。请以原文为准。";
+        b.title = "按原会话提问、受阻提示或异常状态筛选。文字提示可能有误。";
       if (id === "results")
         b.title = "查看有链接的对话。点对话标题查看最近一轮。";
       tabs.append(b);
@@ -311,8 +311,11 @@ const SessionHubBoard = (() => {
           box.setAttribute("aria-label", "回复 " + r.title);
           c.title = r.title;
         }
-        if (r.context !== c.context || c.context === undefined) {
-          get(".workStatus").innerHTML = pill(r.status);
+        if (r.context !== c.context || c.context === undefined || c.activity !== r.activity) {
+          c.activity = r.activity;
+          get(".workStatus").innerHTML = r.activity
+            ? '<span class="pill activity">' + esc(r.activity) + "</span>"
+            : pill(r.status);
           get(".modelText").textContent = SessionHubRefs.model(r);
           get(".modelText").title = SessionHubRefs.describe(r);
           const show = (selector, field, text) =>
@@ -339,7 +342,7 @@ const SessionHubBoard = (() => {
           SessionHubRefs.list(get(".workRefs p"), r.extra_refs, r.id);
           get(".workSignal").hidden = !r.quote;
           get(".workSignal b").textContent =
-            r.flag === "ask" ? "待确认" : "可能受阻";
+            r.flag === "ask" ? "提问摘录" : "可能受阻";
           show(".workSignal p", "quote", end);
           get(".workSignal").title = "从最新消息中摘录，可能误判。";
           el.classList.toggle("attention", attention(r));

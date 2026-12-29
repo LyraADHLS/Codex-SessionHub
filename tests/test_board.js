@@ -48,3 +48,12 @@ test("native reads remove the highlight without lowering the session total", () 
   assert.equal(board.rank(row), board.rank({ status: "completed" }));
   assert.equal(board.completedTotal([row]), 3);
 });
+
+test("a new question is visible without becoming a completion", () => {
+  const row = { status: "running", activity: "有新提问", completed: 0, signals: 0 };
+  assert.equal(board.attention(row), true);
+  assert.equal(board.completedTotal([row]), 0);
+  assert.equal(board.signals(row), 0);
+  row.activity = "";
+  assert.equal(board.attention(row), false);
+});

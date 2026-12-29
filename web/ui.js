@@ -61,7 +61,7 @@ const states = {
   stale: "久未更新",
   aborted: "已中断",
   error: "出现错误",
-  unknown: "待确认",
+  unknown: "状态未知",
 };
 const pill = (s) =>
   '<span class="pill ' + s + '"><i class="dot"></i>' + states[s] + "</span>";
@@ -343,7 +343,7 @@ function preferences() {
         .join("") +
       '</select></label><label class="check"><input id="sound" type="checkbox" ' +
       (state.sound ? "checked" : "") +
-      ">收到新通知时播放提示音</label>" +
+      ">任务完成或进度提醒播放提示音</label>" +
       '<div class="item"><span class="grow">对话与功能快捷键</span>' +
       btn("keys", "设置快捷键") +
       '</div><div class="item"><span class="grow">消息提醒与完全退出</span>' +

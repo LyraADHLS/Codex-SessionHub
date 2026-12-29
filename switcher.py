@@ -6,11 +6,15 @@ WIDTH, HEADER, ROW, FOOTER = 248, 48, 44, 36
 COMPACT = (44, 44)
 MAX_ROWS = 5
 OPTIONS = (("enabled", "任务提醒"), ("progress", "实时进度提醒"),
-           ("preview", "显示消息摘要"), ("sound", "播放提示音"))
+           ("preview", "显示消息摘要"), ("sound", "播放提示音"),
+           ("updates", "提问与异常"), ("quiet", "只亮灯"))
+OPTIONS_TOP, OPTION_HEIGHT = 53, 36
+OPTIONS_END = OPTIONS_TOP + len(OPTIONS) * OPTION_HEIGHT
+QUIET_LABELS = {"auto": "全屏时", "always": "始终", "never": "关闭"}
 CHAT_MIN = (356, 360)
 CHAT_DEFAULT = (540, 588)
 PAGES = {"orb": COMPACT, "alert": (268, 70), "chat": CHAT_DEFAULT,
-         "settings": (WIDTH, 320), "exit": (WIDTH, 174)}
+         "settings": (WIDTH, OPTIONS_END + 103), "exit": (WIDTH, 174)}
 
 
 def preferences(values):
@@ -39,6 +43,7 @@ class Item:
     status: str
     completed: int
     context: str = ""
+    activity: str = ""
 
 
 @dataclass(frozen=True)
@@ -73,7 +78,8 @@ def project(identity, profile, catalog, rows, problem=""):
     chat_size = tuple(prefs.get("chatSize") or ())
     cfg = profile.get("notifications", {})
     options = (cfg.get("enabled", True), cfg.get("mode", "B") == "A",
-               cfg.get("preview", False), profile.get("sound", True))
+               cfg.get("preview", False), profile.get("sound", True),
+               cfg.get("updates", True), cfg.get("quiet", "auto"))
     total = sum(int(row.get("completed", 0)) for row in rows.values())
     if prefs["compact"]:
         # The orb has no conversation targets. Neither sorting the catalog nor
@@ -106,7 +112,7 @@ def project(identity, profile, catalog, rows, problem=""):
         if row.get("flag") and status not in ("aborted", "error", "running"):
             status = "attention"
         items.append(Item(tid, name, model, combo, status, int(row.get("signals", row.get("completed", 0))),
-                          row.get("context", "")))
+                          row.get("context", ""), row.get("activity", "")))
     return View(owner, True, prefs["compact"], tuple(prefs["position"] or ()),
                 tuple(items), bool(problem), options=options, chat_size=chat_size, total=total)
 
@@ -233,15 +239,15 @@ class Layout:
                     if 126 <= x < WIDTH - 14:
                         return "quit"
                 return ""
-            if 53 <= y < 213 and self.view.owner:
-                index = int((y - 53) // 40)
+            if OPTIONS_TOP <= y < OPTIONS_END and self.view.owner:
+                index = int((y - OPTIONS_TOP) // OPTION_HEIGHT)
                 if index and self.view.options and not self.view.options[0]:
                     return ""
                 return OPTIONS[index][0]
-            if (179 <= x < WIDTH - 10 and 218 <= y < 252 and self.view.owner
+            if (179 <= x < WIDTH - 10 and OPTIONS_END + 5 <= y < OPTIONS_END + 39 and self.view.owner
                     and (self.view.total or self.view.completed)):
                 return "clearCount"
-            return "exit" if 14 <= x < WIDTH - 14 and 270 <= y < 306 else ""
+            return "exit" if 14 <= x < WIDTH - 14 and OPTIONS_END + 53 <= y < OPTIONS_END + 89 else ""
         if self.mode == "chat":
             return ""  # The reply controls share their own paint and hit geometry.
         if y < HEADER:

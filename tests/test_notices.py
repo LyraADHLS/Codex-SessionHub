@@ -31,7 +31,7 @@ class NotificationTests(unittest.TestCase):
     def test_defaults_overrides_pause_and_validation(self):
         c = notices.settings()
         self.assertEqual(c, dict(mode="B", seconds=6, enabled=True, corner="br",
-                                 preview=False, overrides={}))
+                                 preview=False, overrides={}, updates=True, quiet="auto"))
         c["overrides"] = {"room": "A", "quiet": "off"}
         self.assertEqual([notices.mode_for(c, i) for i in ("room", "quiet", "new")],
                          ["A", "off", "B"])

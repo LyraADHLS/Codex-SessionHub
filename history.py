@@ -9,8 +9,9 @@ import json
 import os
 import re
 
+import activity
 import threads
-from messages import visible as _visible
+from messages import child_event, identifier, visible as _visible
 
 BLOCK = 256 * 1024
 MESSAGE_RECORD_LIMIT = 32 * 1024 * 1024
@@ -27,15 +28,19 @@ class HistoryError(Exception):
     pass
 
 
-def _events(stream, end, flags, event_types=EVENT_TYPES):
+def _events(stream, end, flags, event_types=EVENT_TYPES, *, signals=False, requests=()):
     """Read up to one fixed snapshot boundary. Never load entire tool blobs."""
     remaining = end - stream.tell()
+    tracked = set(requests)
     while remaining > 0:
         part = stream.readline(min(BLOCK, remaining))
         if not part:
             raise HistoryError("读取期间本机记录有变动，请刷新重试")
         remaining -= len(part)
         head = part[:1024]
+        if signals and (marker := activity.marker(part, tracked)):
+            yield marker, ""
+            continue
         candidate = EVENT.search(head) and any(t in head for t in event_types)
         if candidate and (match := ITEM_TYPE.search(head)):
             candidate = match[1] in (b"UserMessage", b"AgentMessage",
@@ -63,13 +68,24 @@ def _events(stream, end, flags, event_types=EVENT_TYPES):
             row = json.loads(b"".join(keep))
             if (isinstance(row, dict) and row.get("type") == "event_msg"
                     and isinstance(row.get("payload"), dict)):
+                payload = row["payload"]
+                if signals and identifier(payload.get("type")) in activity.DIRECT:
+                    # Approval event bodies can include commands and paths.
+                    if child_event(payload, identifier(payload.get("turn_id"))):
+                        continue
+                    key = payload.get("call_id") or payload.get("id")
+                    if (isinstance(key, str) and key.isascii() and 0 < len(key) <= 256
+                            and len(tracked) < 64):
+                        tracked.add(key)
+                        yield dict(type=payload["type"], call_id=key, turn_id=payload.get("turn_id")), ""
+                    continue
                 stamp = row.get("timestamp")
                 yield row["payload"], stamp if isinstance(stamp, str) else ""
         except (ValueError, RecursionError):
             flags["skipped"] += 1
 
 
-def notice_events(tid, owner, start, end, *, positions=False):
+def notice_events(tid, owner, start, end, *, positions=False, requests=()):
     """Stream only published messages and lifecycle events in the new segment."""
     extra = (b'"task_aborted"', b'"turn_aborted"', b'"turn_failed"', b'"task_failed"',
              b'"turn_cancelled"', b'"task_cancelled"', b'"turn_canceled"', b'"task_canceled"', b'"error"')
@@ -82,7 +98,8 @@ def notice_events(tid, owner, start, end, *, positions=False):
         if stream.read(1) != b"\n":
             raise HistoryError("消息边界已变化")
         flags = {"skipped": 0}
-        for payload, _ in _events(stream, end, flags, EVENT_TYPES + extra):
+        for payload, _ in _events(stream, end, flags, EVENT_TYPES + extra + activity.EVENTS,
+                                  signals=True, requests=requests):
             yield (stream.tell(), payload) if positions else payload
         if flags.get("partial"):
             raise HistoryError("消息仍在写入")

@@ -122,7 +122,7 @@ class SwitcherTests(unittest.TestCase):
             view = sw.project({"id": "u"}, profile, {"a": {"title": "test"}},
                               {"a": dict(completed=3, signals=0, status="completed")})
             self.assertEqual((view.completed, view.total), (0, 3))
-            self.assertEqual(sw.Layout(view, mode="settings").hit(202, 233), "clearCount")
+            self.assertEqual(sw.Layout(view, mode="settings").hit(202, sw.OPTIONS_END + 20), "clearCount")
             if not compact:
                 self.assertEqual(view.items[0].completed, 0)
 
@@ -173,11 +173,13 @@ class SwitcherTests(unittest.TestCase):
             v = sw.View(owner, True, True)
             settings = sw.Layout(v, mode="settings")
             self.assertEqual(settings.hit(200, 72), "enabled" if owner else "")
-            self.assertEqual(settings.hit(112, 285), "exit")
+            self.assertEqual(settings.hit(112, sw.OPTIONS_END + 70), "exit")
             self.assertEqual(settings.hit(200, 113), "progress" if owner else "")
             self.assertEqual(settings.hit(200, 155), "preview" if owner else "")
-            self.assertEqual(settings.hit(202, 235), "")
-            self.assertEqual(settings.hit(145, 196), "sound" if owner else "")
+            self.assertEqual(settings.hit(202, sw.OPTIONS_END + 20), "")
+            self.assertEqual(settings.hit(145, 175), "sound" if owner else "")
+            self.assertEqual(settings.hit(145, 216), "updates" if owner else "")
+            self.assertEqual(settings.hit(145, 253), "quiet" if owner else "")
             confirmation = sw.Layout(v, mode="exit")
             self.assertEqual(confirmation.hit(62, 140), "back")
             self.assertEqual(confirmation.hit(196, 140), "quit")

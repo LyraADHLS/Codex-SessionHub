@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import floatwindow as fw
+import activity
 import switcher as sw
 import notices
 import popups
@@ -271,10 +272,70 @@ class OrbTests(unittest.TestCase):
             layout = sw.Layout(p.view, mode="settings")
             p.click(layout.hit(211, 115))
             submit.assert_called_with("option", key="progress", value=True)
-            p.click(layout.hit(211, 235))
+            p.click(layout.hit(211, sw.OPTIONS_END + 20))
             submit.assert_called_with("clearCount")
         muted = sw.View("demo", True, True, counts=(1, 0), options=(False, True, False, True))
         self.assertEqual(sw.Layout(muted, mode="settings").hit(211, 115), "")
+
+    def test_light_only_does_not_expand_or_focus_and_restores_the_frame(self):
+        p = self.panel
+        prefs = dict(notices.settings(), lightOnly=True)
+        row = dict(id="a", title="example")
+        before = p._key()
+        p.motion_allowed.return_value = False
+        with patch.object(fw.time, "monotonic", return_value=60.) as now:
+            p.receive("show", (notices.make("demo", row, notices.PROGRESS, "ok"), prefs, False))
+            self.assertIsNone(p.glow)
+            note = notices.make("demo", row, activity.QUESTION, "", "one")
+            p.receive("show", (note, prefs, False))
+            self.assertEqual((p.mode, p.glow, p.alert), ("orb", note, None))
+            self.assertNotEqual(p._key(), before)
+            p.receive("settled", ("demo", ("a", "one")))
+            self.assertEqual(p._key(), before)
+            done = notices.make("demo", row, notices.COMPLETE, "ok", "one")
+            p.receive("show", (done, prefs, False))
+            p.receive("settled", ("demo", ("a", "one")))
+            self.assertIs(p.glow, done)
+            now.return_value += 4.1
+            p.handle(fw._TIMER, fw._GLOW_TIMER, 0)
+            self.assertEqual(p._key(), before)
+        p.u.SetForegroundWindow.assert_not_called()
+        p.u.SetWindowPos.assert_not_called()
+        p.engine.switch_thread.assert_not_called()
+        p.engine.quick_send.assert_not_called()
+
+    def test_status_cards_fade_even_when_completions_use_manual_dismissal(self):
+        p = self.panel
+        cfg = notices.settings(dict(seconds=0))
+        note = notices.make("demo", dict(id="a", title="A"), activity.QUESTION, "", "q")
+        with patch.object(p, "_bounds"), patch.object(p, "_submit") as submit, \
+                patch.object(fw.time, "monotonic", return_value=60.) as now:
+            p.receive("show", (note, cfg, False))
+            self.assertEqual(p.expires, 63.)
+            now.return_value += 3.1
+            p.handle(fw._TIMER, fw._ALERT_TIMER, 0)
+            self.assertEqual(p.mode, "orb")
+            submit.assert_not_called()
+            p.receive("show", (note, cfg, False))
+            p.click("read")
+            submit.assert_called_once_with("original", key=note.key)
+            self.assertEqual(p.mode, "orb")
+
+    def test_light_only_and_status_events_do_not_interrupt_a_draft(self):
+        p, q = self.panel, self.panel.chat
+        p.mode = "chat"
+        q.note = notices.make("demo", dict(id="a", title="A"), notices.PROGRESS, "old")
+        q.drafts["a"] = ("unsent", [])
+        with patch.object(q, "work") as work, patch.object(q, "body", return_value="draft"):
+            for kind in activity.UPDATES:
+                note = notices.make("demo", dict(id="a", title="A"), kind, "", "turn")
+                p.receive("show", (note, dict(notices.settings(), lightOnly=True), False))
+                p.receive("settled", ("demo", ("a", "turn")))
+            self.assertEqual(q.drafts["a"][0], "unsent")
+            self.assertIsNone(q.pending)
+            self.assertIsNone(p.glow)
+            self.assertEqual((p.mode, q.note.text), ("chat", "old"))
+            work.assert_not_called()
 
     def test_notices_use_the_orb_without_focus_or_opening_a_board(self):
         p = self.panel

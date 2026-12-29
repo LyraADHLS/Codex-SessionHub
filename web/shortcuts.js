@@ -4,7 +4,7 @@ const SessionHubKeys = (() => {
   const names = {
     summon: "全局唤起悬浮球",
     board: "回到全部对话",
-    focus: "只看需处理",
+    focus: "只看有提示的对话",
     news: "只看本次完成",
     results: "只看有链接",
     layout: "切换紧凑列表与卡片",

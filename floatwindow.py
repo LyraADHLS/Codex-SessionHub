@@ -7,6 +7,7 @@ import time
 import threading
 from ctypes import wintypes as W
 
+import activity
 import notices
 import nativereader
 import popups
@@ -16,7 +17,7 @@ from winpaint import Artwork, bind
 from switcher import (OPTIONS, WIDTH, HEADER, ROW, FOOTER, PAGES, CHAT_MIN, ChatResize, Layout,
                       View, place, anchored, anchor, fit_chat)
 
-_WARNING_TIMER, _SPARK_TIMER, _ALERT_TIMER = 1, 2, 3
+_WARNING_TIMER, _SPARK_TIMER, _ALERT_TIMER, _GLOW_TIMER = 1, 2, 3, 4
 SPARK_SECONDS = .42
 _WM_PAINT, _WM_CLOSE, _WM_ERASEBKGND = 15, 16, 20
 _WM_MOUSEACTIVATE, _WM_SETCURSOR = 33, 32
@@ -103,6 +104,8 @@ class Panel:
         self.chat = popups.Conversation(self)
         self.alert = None
         self.alerts = deque(maxlen=notices.LIMIT)
+        self.glow = None
+        self.glow_until = 0.
         self.remaining = self.expires = 0.
         self.owner = ""
         self.return_to = "orb"
@@ -123,6 +126,8 @@ class Panel:
             try:
                 if action == "switch":
                     self.engine.switch_thread(owner, data["tid"], floating=True)
+                elif action == "original":
+                    self.engine.open_request(owner, data["key"])
                 elif action == "clearCount":
                     self.engine.clear_completed(owner)
                 elif action == "option":
@@ -168,6 +173,7 @@ class Panel:
             self.page = self.layout.page
         if old == "chat":
             self.chat.detach()
+        self.clear_glow()
         if old == "alert":
             self.pause_alert()
             if mode != "alert":
@@ -191,8 +197,24 @@ class Panel:
                 self.enter("list")
                 self.warn("无法打开回复框")
         elif mode == "alert":
-            self.remaining = self.alert[1]["seconds"]
+            self.remaining = 3 if self.alert[0].kind in activity.UPDATES else self.alert[1]["seconds"]
             self.resume_alert()
+
+    def light(self, note):
+        """A single, self-clearing edge. Never resize, cover text or take focus."""
+        if self.mode != "orb" or self.dragged or note.kind == notices.PROGRESS:
+            return
+        if self.hwnd and self.u.SetTimer(self.hwnd, _GLOW_TIMER, 4000, None):
+            self.glow, self.glow_until = note, time.monotonic() + 4
+            self.redraw()
+            self.flash()
+
+    def clear_glow(self):
+        if self.glow:
+            self.glow, self.glow_until = None, 0.
+            if self.hwnd:
+                self.u.KillTimer(self.hwnd, _GLOW_TIMER)
+                self.redraw()
 
     def pause_alert(self):
         if self.expires:
@@ -219,7 +241,7 @@ class Panel:
         # Give each finished task its own time on screen. A burst of commentary
         # must neither replace a completion nor create a long queue while gaming.
         if note.kind == notices.PROGRESS:
-            if self.alert[0].kind == notices.COMPLETE or self.alerts:
+            if self.alert[0].kind != notices.PROGRESS or self.alerts:
                 return
             if self.hover or self.pressed:
                 self.alerts.append((note, prefs))
@@ -228,7 +250,7 @@ class Panel:
             return
         if self.alerts and self.alerts[-1][0].kind == notices.PROGRESS:
             self.alerts.pop()
-        if self.alert[0].kind == notices.COMPLETE or self.hover or self.pressed or self.alerts:
+        if self.alert[0].kind != notices.PROGRESS or self.hover or self.pressed or self.alerts:
             self.alerts.append((note, prefs))
             self.redraw()
         else:
@@ -242,6 +264,7 @@ class Panel:
             self.enter("settings")
         elif kind == "reset":
             self.owner = data
+            self.clear_glow()
             self.chat.clear()
             if self.mode == "alert":
                 self.enter("orb")
@@ -260,10 +283,10 @@ class Panel:
                 self.chat.redraw()
                 return
             if not ok:
-                self.warn("对话暂不可用" if action == "switch" else "未能保存设置")
+                self.warn("对话暂不可用" if action in ("switch", "original") else "未能保存设置")
             elif action == "switch" and self.mode == "list":
                 self.enter("orb")
-        elif kind in ("restrict", "forget", "settings", "dismiss", "read"):
+        elif kind in ("restrict", "forget", "settings", "dismiss", "read", "settled"):
             owner, value = data if kind != "dismiss" else (data, None)
             if owner != self.owner:
                 return
@@ -278,13 +301,22 @@ class Panel:
             if kind in ("restrict", "forget"):
                 self.chat.clear(keep)
             def retained(note):
+                if kind == "settled":
+                    return note.kind not in activity.REQUESTS or (note.tid, note.turn_id) != value
                 if kind == "read":
                     read_tid, read_turns = value
                     return note.tid != read_tid or note.turn_id not in read_turns
+                if kind == "settings" and note.kind in activity.UPDATES:
+                    return notices.updates_for(value, note.tid)
                 return keep(note.tid) and not (
                     kind == "settings" and note.kind == notices.PROGRESS
                     and notices.mode_for(value, note.tid) != "A")
 
+            if self.glow and not retained(self.glow):
+                self.clear_glow()
+            if kind == "settings" and value["quiet"] == "always" and self.alert:
+                self.enter("orb")
+                return
             self.alerts = deque(((n, value if kind == "settings" else cfg)
                                  for n, cfg in self.alerts if retained(n)), maxlen=notices.LIMIT)
             if self.alert:
@@ -302,13 +334,27 @@ class Panel:
             if note.owner != self.view.owner:
                 return
             if expand:
-                self.enter("chat", note)
+                self.open_notice(note)
             elif self.mode == "chat":
-                self.chat.incoming(note)
+                if note.kind not in activity.UPDATES:
+                    self.chat.incoming(note)
+            elif prefs.get("lightOnly"):
+                if self.mode == "alert" and not self.pressed:
+                    self.enter("orb")
+                self.light(note)
             elif self.mode == "alert" and not note.demo:
                 self.queue_alert(note, prefs)
             elif (self.mode in ("orb", "alert") or note.demo) and not self.dragged:
                 self.show_alert(note, prefs)
+
+    def open_notice(self, note):
+        if note.kind in activity.REQUESTS:
+            # Structured choices belong to Codex. Navigation is click-only.
+            if self.mode == "alert":
+                self.enter("orb")
+            self._submit("original", key=note.key)
+        else:
+            self.enter("chat", note)
 
     def monitor(self, position):
         point = W.POINT()
@@ -445,6 +491,7 @@ class Panel:
 
     def destroy(self):
         if self.hwnd:
+            self.clear_glow()
             self.pause_alert()
             self.chat.detach(save=False)
             self.chat.clear()
@@ -476,7 +523,8 @@ class Panel:
 
     def _key(self):
         if self.mode == "orb":
-            return self.size, badge(self.view, self.notice), bool(self.view.running)
+            return (self.size, badge(self.view, self.notice), bool(self.view.running),
+                    self.glow.kind if self.glow else "")
         return (self.size, self.layout, self.hover, self.notice, self.alert, len(self.alerts),
                 tuple(self.chat.drafts), tuple(self.saving))
 
@@ -489,7 +537,8 @@ class Panel:
             if not self.frame:
                 self.frame = Canvas(target, *self.size, self.scale, self.icon)
             draw(self.frame, self.art, self.layout, self.hover, self.notice,
-                 self.alert, self.chat, self.saving, len(self.alerts))
+                 self.alert, self.chat, self.saving, len(self.alerts),
+                 self.glow.kind if self.glow else "")
             self.frame_key = key
         self.frame.blit(target)
         if self.spark and self.mode == "orb":
@@ -552,7 +601,7 @@ class Panel:
         elif target == "nextAlert" and self.mode == "alert" and self.alerts:
             self.advance_alert()
         elif target == "read" and self.alert:
-            self.enter("chat", self.alert[0])
+            self.open_notice(self.alert[0])
         elif self.mode == "chat":
             self.chat.click(target)
         elif self.mode == "settings" and target == "clearCount":
@@ -564,7 +613,12 @@ class Panel:
                 if idx and not self.view.options[0]:
                     return
                 self.saving.add(target)
-                self._submit("option", key=target, value=not self.view.options[idx])
+                if target == "quiet":
+                    modes = notices.QUIET_MODES
+                    new = modes[(modes.index(self.view.options[idx]) + 1) % len(modes)]
+                else:
+                    new = not self.view.options[idx]
+                self._submit("option", key=target, value=new)
                 self.redraw()
         elif target == "board":
             self.enter("orb")
@@ -633,7 +687,7 @@ class Panel:
                 if target == "expand":
                     self.flash()
                 elif self.mode != "orb":
-                    if self.mode == "alert":
+                    if self.mode == "alert" and self.alert[0].kind not in activity.UPDATES:
                         self.pause_alert()
                     self.redraw()
             self.cursor()
@@ -707,7 +761,7 @@ class Panel:
         elif msg == _LEAVE:
             self.hover = ""
             if self.mode == "alert" and not self.pressed:
-                if self.alerts and self.alert[0].kind != notices.COMPLETE:
+                if self.alerts and self.alert[0].kind == notices.PROGRESS:
                     self.advance_alert()
                 else:
                     self.resume_alert()
@@ -731,6 +785,12 @@ class Panel:
             self.notice = ""
             self._outline()
             self.redraw()
+        elif msg == _TIMER and w == _GLOW_TIMER:
+            left = self.glow_until - time.monotonic()
+            if left <= .02:
+                self.clear_glow()
+            else:
+                self.u.SetTimer(self.hwnd, _GLOW_TIMER, round(1000 * left), None)
         elif msg == _TIMER and w == _SPARK_TIMER:
             if self.spark and time.monotonic() - self.spark < SPARK_SECONDS:
                 self.redraw()

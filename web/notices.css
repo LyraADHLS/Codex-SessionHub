@@ -106,7 +106,7 @@
   display: block;
   margin-top: 2px;
 }
-:is(#ntEnabled, #ntProgress) {
+:is(#ntEnabled, #ntProgress, #ntUpdates) {
   margin-right: 2px;
   flex: none;
   appearance: none;
@@ -116,7 +116,7 @@
   background: #a4acbd;
   transition: background 0.15s;
 }
-:is(#ntEnabled, #ntProgress)::after {
+:is(#ntEnabled, #ntProgress, #ntUpdates)::after {
   content: "";
   display: block;
   margin: 3px;
@@ -127,10 +127,10 @@
   box-shadow: 0 1px 3px #17234528;
   transition: transform 0.15s;
 }
-:is(#ntEnabled, #ntProgress):checked {
+:is(#ntEnabled, #ntProgress, #ntUpdates):checked {
   background: var(--violet);
 }
-:is(#ntEnabled, #ntProgress):checked::after {
+:is(#ntEnabled, #ntProgress, #ntUpdates):checked::after {
   transform: translateX(16px);
 }
 .ntChoices {
@@ -158,12 +158,24 @@
   color: #48546e;
   gap: 8px;
 }
-.ntChoices label:first-child {
+.ntChoices .ntWide {
   grid-column: 1 / -1;
+}
+.ntLightHint {
+  color: #68748a;
+  font-size: 12px;
+  line-height: 1.55;
+  margin-top: -6px;
+}
+.ntProgress + .ntProgress {
+  border-top: 0;
+}
+.ntChoices :disabled {
+  opacity: .55;
 }
 .ntChoices select {
   margin-left: auto;
-  margin-right: auto;
+  margin-right: 0;
   min-width: 0;
   flex: 1;
   max-width: 155px;
@@ -352,10 +364,10 @@
   }
 }
 @media (forced-colors: active) {
-  :is(#ntEnabled, #ntProgress) {
+  :is(#ntEnabled, #ntProgress, #ntUpdates) {
     appearance: auto;
   }
-  :is(#ntEnabled, #ntProgress):after {
+  :is(#ntEnabled, #ntProgress, #ntUpdates):after {
     display: none;
   }
 }

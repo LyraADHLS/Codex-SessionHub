@@ -82,6 +82,10 @@
   padding: 16px 18px 0;
 }
 .workIcon,
+.workStatus .activity {
+  background: #fff2d6;
+  color: #875407;
+}
 .workStatus {
   display: flex;
   flex: none;

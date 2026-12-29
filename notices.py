@@ -7,11 +7,14 @@ import sqlite3
 import time
 import uuid
 
+import activity
 import history
 import typography
 from messages import STARTS, ENDS, STOPPED, child_event, identifier, terminal_status, visible
 
-DEFAULTS = dict(enabled=True, mode="B", seconds=6, corner="br", preview=False)
+QUIET_MODES = ("auto", "always", "never")
+DEFAULTS = dict(enabled=True, mode="B", seconds=6, corner="br", preview=False,
+                updates=True, quiet="auto")
 # Keep the on-disk A/B values compatible. Both wait for the root completion.
 PROGRESS, COMPLETE = "实时进度", "任务完成"
 LIMIT = 60
@@ -25,6 +28,7 @@ def settings(value=None, *, strict=False):
         overrides = config["overrides"]
         if (len(config) == len(DEFAULTS) + 1
                 and type(config["enabled"]) is bool and type(config["preview"]) is bool
+                and type(config["updates"]) is bool and config["quiet"] in QUIET_MODES
                 and config["mode"] in ("A", "B")
                 and type(config["seconds"]) is int and config["seconds"] in (0, 3, 6, 10)
                 and config["corner"] in ("br", "bl", "tr", "tl")
@@ -41,6 +45,11 @@ def settings(value=None, *, strict=False):
 def mode_for(config, tid):
     return (config["overrides"].get(tid, config["mode"])
             if config["enabled"] else "off")
+
+
+def updates_for(config, tid):
+    return (config["enabled"] and config["updates"]
+            and config["overrides"].get(tid) not in ("B", "off"))
 
 
 def clip(text, limit=6000):
@@ -67,7 +76,8 @@ class Notice:
 
     def summary(self, preview):
         return dict(key=self.key, title=self.title, model=self.model, kind=self.kind,
-                    text=self.excerpt if preview else "", at=self.at, tid=self.tid)
+                    text=self.excerpt if preview else "", at=self.at, tid=self.tid,
+                    native=self.kind in activity.REQUESTS)
 
 
 def make(owner, row, kind, text, turn_id=""):
@@ -91,6 +101,8 @@ class Cursor:
         self.turn = identifier(row.get("turn_id"))
         self.ended = set()
         self.children = set()
+        self.child_scope = set()
+        self.requests = activity.Requests()
         self.completed = 0
         self.signals = set()
         self.watching = set()
@@ -108,10 +120,17 @@ class Cursor:
         new = copy(self)
         new.ended, new.children, new.seen = self.ended.copy(), self.children.copy(), self.seen.copy()
         new.signals, new.watching = self.signals.copy(), self.watching.copy()
+        new.requests, new.child_scope = self.requests.staged(), self.child_scope.copy()
         return new
 
-    def parse(self, events, mode, row):
+    @property
+    def request(self):
+        label = self.requests.label
+        return (self.turn, label) if label else None
+
+    def parse(self, events, mode, row, *, updates=False):
         batch = deque(maxlen=LIMIT)
+        previous = self.request
         self.rewound = self.lifecycle = False
         for payload in events:
             kind = payload.get("type")
@@ -122,11 +141,24 @@ class Cursor:
                 batch.clear()
                 self.rewound = self.lifecycle = True
                 self.turn, self.final, self.last = "", "", None
+                self.requests = activity.Requests()
+                self.child_scope.clear()
                 continue
             turn = identifier(payload.get("turn_id"))
             if turn and child_event(payload, turn):
                 self.children.add(turn)
-            if turn and (turn in self.children or turn in self.ended):
+            if turn and turn in self.children:
+                if kind in STARTS:
+                    self.child_scope.add(turn)
+                elif kind in ENDS + STOPPED:
+                    self.child_scope.discard(turn)
+                continue
+            if turn and turn in self.ended:
+                continue
+            if kind in activity.DIRECT or kind in (activity.ASYNC, "_request_result"):
+                if (updates and mode != "off" and self.turn and self.turn not in self.ended
+                        and (turn == self.turn or (not turn and not self.child_scope))):
+                    self.requests.consume(payload)
                 continue
             if kind in STOPPED + ENDS:
                 # Require a positive terminal event with its own identity. A final
@@ -146,11 +178,24 @@ class Cursor:
                         text = clip(text) if isinstance(text, str) else ""
                         final = self.final if not self.turn or self.turn == turn else ""
                         batch.append((COMPLETE, text or final or "任务已完成。", turn))
+                elif (updates and mode != "off" and status in ("aborted", "error")
+                      and "cancel" not in kind and payload.get("status") not in ("cancelled", "canceled")
+                      and payload.get("reason") not in ("user_cancelled", "user_canceled", "user_interrupt")):
+                    # No raw error text, exit codes or tool output in a card.
+                    label = activity.FAILED if status == "error" else activity.INTERRUPTED
+                    batch.append((label, "", turn))
+                    self.watching.add(turn)
+                    self.checked = None
                 if self.turn == turn:
                     self.final = ""
+                    self.requests = activity.Requests()
+                    self.child_scope.clear()
                 continue
             if kind in STARTS or (turn and turn != self.turn):
                 self.lifecycle |= kind in STARTS
+                if turn != self.turn:
+                    self.requests = activity.Requests()
+                    self.child_scope.clear()
                 self.turn, self.last, self.final = turn, None, ""
             if mode == "off":
                 continue
@@ -159,6 +204,8 @@ class Cursor:
                 continue
             role, text, key = item
             if role == "user":
+                if self.requests.pending:
+                    self.requests.answer(text)
                 self.last, self.final = None, ""
                 continue
             if not isinstance(text, str) or not text.strip():
@@ -182,14 +229,20 @@ class Cursor:
                     self.watching.add(source)
                     self.checked = None
                 batch.append((PROGRESS, clip(text), source))
+        # A request answered or superseded within the same scan never flashes.
+        if self.request and self.request != previous and updates and mode != "off":
+            self.watching.add(self.turn)
+            self.checked = None
+            batch.append((self.requests.label, "", self.turn))
         return batch
 
 
 class Inbox:
     """The engine lock protects the inbox. The HWND thread receives copies only."""
 
-    def __init__(self, post):
+    def __init__(self, post, fullscreen=None):
         self.post = post
+        self.fullscreen = fullscreen
         self.owner = ""
         self.cursors = {}
         self.starting = {}
@@ -222,6 +275,26 @@ class Inbox:
         if self.post:
             self.post("forget", (self.owner, tid))
 
+    def settle(self, tid, turn):
+        """Withdraw only the old question, not the completion of the same turn."""
+        self.recent = deque((n for n in self.recent if not (
+            n.tid == tid and n.turn_id == turn and n.kind in activity.REQUESTS)), maxlen=LIMIT)
+        if self.post:
+            self.post("settled", (self.owner, (tid, turn)))
+
+    def apply_settings(self, rows, config):
+        for tid, cur in self.cursors.items():
+            if not updates_for(config, tid):
+                if cur.request:
+                    self.settle(tid, cur.turn)
+                cur.requests = activity.Requests()
+                if tid in rows:
+                    rows[tid]["activity"] = ""
+
+    def light_only(self, config):
+        return (config["quiet"] == "always" or
+                (config["quiet"] == "auto" and bool(self.fullscreen and self.fullscreen())))
+
     def reconcile(self, row, boundary):
         """Withdraw native reads even when no new bytes were appended to the log."""
         tid = row["id"]
@@ -233,26 +306,39 @@ class Inbox:
             if read:
                 cur.signals.difference_update(read)
                 cur.watching.difference_update(read)
+                if cur.turn in read:
+                    cur.requests = activity.Requests()
                 self.recent = deque((n for n in self.recent
                                      if n.tid != tid or n.turn_id not in read), maxlen=LIMIT)
                 if self.post:
                     # Include cards still on screen or queued after recent history overflow.
                     self.post("read", (self.owner, (tid, frozenset(read))))
         row["signals"] = len(cur.signals) if cur else 0
+        row["activity"] = cur.requests.label if cur else ""
         return read
 
     def observe(self, row, end, config, boundary=None):
+        tid = row["id"]
+        old = self.cursors.get(tid)
+        previous = old.request if old else None
         fresh = self._advance(row, end, config)
+        if previous and previous != self.cursors[tid].request:
+            self.settle(tid, previous[0])
         read = self.reconcile(row, boundary)
-        notified = False
+        audible, quiet = False, None
         for kind, text, turn in fresh:
             if turn in read:
                 continue
             note = make(self.owner, row, kind, text, turn)
             self.recent.appendleft(note)
-            self.post("show", (note, config.copy(), False))
-            notified = True
-        return notified
+            if quiet is None:
+                quiet = self.light_only(config)
+            prefs = config.copy()
+            if quiet:
+                prefs["lightOnly"] = True
+            self.post("show", (note, prefs, False))
+            audible |= not quiet and kind not in activity.UPDATES
+        return audible
 
     def _advance(self, row, end, config):
         """Start at launch or selection, even if an old profile has read positions."""
@@ -291,8 +377,9 @@ class Inbox:
         cur = old.staged()
         mode = mode_for(config, tid) if self.post else "off"
         try:
-            events = history.notice_events(tid, self.owner, old.offset, end)
-            fresh = cur.parse(events, mode, row)
+            tracking = {"requests": tuple(cur.requests.pending)} if cur.requests.pending else {}
+            events = history.notice_events(tid, self.owner, old.offset, end, **tracking)
+            fresh = cur.parse(events, mode, row, updates=updates_for(config, tid))
         except (OSError, sqlite3.Error, history.HistoryError):
             return ()
         except (ValueError, KeyError, TypeError):

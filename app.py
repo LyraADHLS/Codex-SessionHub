@@ -12,6 +12,7 @@ from pathlib import Path
 
 import tray
 import floatwindow
+import displaymode
 import nativereader
 import popups
 import pictures
@@ -241,7 +242,8 @@ def main():
                 ctypes.windll.user32.MessageBoxW(None, "Codex SessionHub 正在启动。请从托盘图标打开。", "Codex SessionHub", 64)
             return
         engine = Engine(folder / "profiles", register=tray.bind_hotkeys,
-                        float_changed=tray.refresh_floating, notify=tray.post_notice)
+                        float_changed=tray.refresh_floating, notify=tray.post_notice,
+                        fullscreen=displaymode.fullscreen)
         board = Dashboard(engine)
 
         def ready():
