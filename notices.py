@@ -1,0 +1,264 @@
+"""Per-account, memory-only notifications for human-visible Codex messages."""
+from collections import deque
+from dataclasses import dataclass
+from copy import copy
+import sqlite3
+import time
+import uuid
+
+import history
+from messages import STARTS, ENDS, STOPPED, child_event, identifier, terminal_status, visible
+
+DEFAULTS = dict(enabled=True, mode="B", seconds=6, corner="br", preview=False)
+# Keep the on-disk A/B values compatible. Both wait for the root completion.
+PROGRESS, COMPLETE = "实时进度", "任务完成"
+LIMIT = 60
+
+
+def settings(value=None, *, strict=False):
+    if value is None and not strict:
+        value = {}
+    if isinstance(value, dict):
+        config = {**DEFAULTS, "overrides": {}, **value}
+        overrides = config["overrides"]
+        if (len(config) == len(DEFAULTS) + 1
+                and type(config["enabled"]) is bool and type(config["preview"]) is bool
+                and config["mode"] in ("A", "B")
+                and type(config["seconds"]) is int and config["seconds"] in (0, 3, 6, 10)
+                and config["corner"] in ("br", "bl", "tr", "tl")
+                and isinstance(overrides, dict) and len(overrides) <= 30
+                and all(isinstance(i, str) and mode in ("A", "B", "off")
+                        for i, mode in overrides.items())):
+            config["overrides"] = dict(overrides)
+            return config
+    if strict:
+        raise ValueError("提醒选项无效，请重新设置。")
+    return dict(DEFAULTS, overrides={})
+
+
+def mode_for(config, tid):
+    return (config["overrides"].get(tid, config["mode"])
+            if config["enabled"] else "off")
+
+
+def clip(text, limit=6000):
+    text = (text or "").strip().replace("\0", "")
+    return text[:limit] + ("…" if len(text) > limit else "")
+
+
+@dataclass(frozen=True)
+class Notice:
+    key: str
+    owner: str
+    tid: str
+    title: str
+    model: str
+    kind: str
+    text: str
+    at: int
+    demo: bool = False
+
+    def summary(self, preview):
+        return dict(key=self.key, title=self.title, model=self.model, kind=self.kind,
+                    text=clip(self.text, 160) if preview else "", at=self.at, tid=self.tid)
+
+
+def make(owner, row, kind, text):
+    return Notice(uuid.uuid4().hex, owner, row["id"], row["title"], row.get("model") or "",
+                  kind, clip(text), int(time.time()))
+
+
+def sample(owner, mode):
+    return Notice(uuid.uuid4().hex, owner, "", "消息提醒示例", "演示",
+                  PROGRESS if mode == "A" else COMPLETE,
+                  "两版封面已整理好。第一版留白更多，第二版突出标题。你更喜欢哪一版？",
+                  int(time.time()), True)
+
+
+class Cursor:
+    """One account-scoped log tail. Counts never depend on reading or alert settings."""
+
+    def __init__(self, offset, row):
+        self.offset = offset
+        self.rewound = self.lifecycle = False
+        self.turn = identifier(row.get("turn_id"))
+        self.ended = set()
+        self.children = set()
+        self.completed = 0
+        self.seen = deque(maxlen=128)
+        self.last = None
+        self.final = ""
+        if self.turn and row.get("status") in ("completed", "aborted"):
+            self.ended.add(self.turn)
+        if row.get("preview"):
+            self.last = ("baseline", row.get("reply_kind"), hash(row["preview"]))
+
+    def staged(self):
+        # A partial append or sharing violation cannot commit half a batch.
+        new = copy(self)
+        new.ended, new.children, new.seen = self.ended.copy(), self.children.copy(), self.seen.copy()
+        return new
+
+    def parse(self, events, mode, row):
+        batch = deque(maxlen=LIMIT)
+        self.rewound = self.lifecycle = False
+        for payload in events:
+            kind = payload.get("type")
+            if not isinstance(kind, str):
+                continue
+            if kind == "thread_rolled_back":
+                # Withdraw invalidated cards. A past completion is still a past event.
+                batch.clear()
+                self.rewound = self.lifecycle = True
+                self.turn, self.final, self.last = "", "", None
+                continue
+            turn = identifier(payload.get("turn_id"))
+            if turn and child_event(payload, turn):
+                self.children.add(turn)
+            if turn and (turn in self.children or turn in self.ended):
+                continue
+            if kind in STOPPED + ENDS:
+                # Require a positive terminal event with its own identity. A final
+                # message, a quiet log or an unkeyed summary is not a completion.
+                status = terminal_status(payload)
+                if not turn or status in ("running", "unknown"):
+                    continue
+                self.ended.add(turn)
+                self.lifecycle = True
+                if status == "completed":
+                    self.completed += 1
+                    if mode != "off":
+                        text = payload.get("last_agent_message")
+                        text = clip(text) if isinstance(text, str) else ""
+                        final = self.final if not self.turn or self.turn == turn else ""
+                        batch.append((COMPLETE, text or final or "任务已完成。"))
+                if self.turn == turn:
+                    self.final = ""
+                continue
+            if kind in STARTS or (turn and turn != self.turn):
+                self.lifecycle |= kind in STARTS
+                self.turn, self.last, self.final = turn, None, ""
+            if mode == "off":
+                continue
+            item = visible(payload)
+            if not item:
+                continue
+            role, text, key = item
+            if role == "user":
+                self.last, self.final = None, ""
+                continue
+            if not isinstance(text, str) or not text.strip():
+                continue
+            if key and isinstance(key, str):
+                if (turn or self.turn, role, key) in self.seen:
+                    continue
+                self.seen.append((turn or self.turn, role, key))
+            digest = hash(text.strip())
+            if self.last and kind != self.last[0] and self.last[2] == digest:
+                if self.last[1] == role or (kind == "agent_message"
+                                            and payload.get("phase") is None):
+                    continue
+            self.last = (kind, role, digest)
+            if role == "assistant":
+                # Persistent may publish several final_answer items before it ends.
+                self.final = clip(text)
+            elif role == "progress" and mode == "A":
+                batch.append((PROGRESS, clip(text)))
+        return batch
+
+
+class Inbox:
+    """The engine lock protects the inbox. The HWND thread receives copies only."""
+
+    def __init__(self, post):
+        self.post = post
+        self.owner = ""
+        self.cursors = {}
+        self.starting = {}
+        self.recent = deque(maxlen=LIMIT)
+        self.allowed = frozenset()
+
+    def reset(self, owner="", starting=None):
+        self.owner = owner
+        self.cursors.clear()
+        self.starting = dict(starting or {})
+        self.recent.clear()
+        self.allowed = frozenset()
+        if self.post:
+            self.post("reset", owner)
+
+    def restrict(self, tids):
+        valid = frozenset(tids)
+        if self.allowed == valid:
+            return
+        self.allowed = valid
+        self.starting = {i: t for i, t in self.starting.items() if i in valid}
+        self.cursors = {i: c for i, c in self.cursors.items() if i in valid}
+        self.recent = deque((n for n in self.recent if n.tid in valid), maxlen=LIMIT)
+        if self.post:
+            self.post("restrict", (self.owner, valid))
+
+    def forget(self, tid):
+        """Never offer a reply to a message that was rolled back or replaced."""
+        self.recent = deque((n for n in self.recent if n.tid != tid), maxlen=LIMIT)
+        if self.post:
+            self.post("forget", (self.owner, tid))
+
+    def observe(self, row, end, config):
+        """Start at launch or selection, even if an old profile has read positions."""
+        tid = row["id"]
+        old = self.cursors.get(tid)
+        row["completed"] = old.completed if old else 0
+        if old:
+            row["scanned"] = old.offset
+        if end is None:
+            return False
+        if old is None:
+            since = self.starting.get(tid)
+            start = end
+            if since is not None and row.get("updated", 0) >= int(since):
+                try:
+                    start = history.launch_offset(tid, self.owner, end, since)
+                except (OSError, sqlite3.Error):
+                    return False
+                except (ValueError, KeyError, TypeError, history.HistoryError):
+                    pass
+            self.starting.pop(tid, None)
+            old = self.cursors[tid] = Cursor(start, row if start == end else {})
+            row["scanned"] = start
+        if end < old.offset:
+            self.forget(tid)
+            cur = Cursor(end, row)
+            cur.ended.update(old.ended)
+            cur.completed = old.completed
+            self.cursors[tid] = cur
+            row["scanned"] = end
+            return False
+        if end == old.offset:
+            return False
+        cur = old.staged()
+        mode = mode_for(config, tid) if self.post else "off"
+        try:
+            events = history.notice_events(tid, self.owner, old.offset, end)
+            fresh = cur.parse(events, mode, row)
+        except (OSError, sqlite3.Error, history.HistoryError):
+            return False
+        except (ValueError, KeyError, TypeError):
+            # Re-establish a boundary rather than replay a replaced log.
+            self.forget(tid)
+            old.offset = end
+            row["scanned"] = end
+            return False
+        cur.offset = end
+        self.cursors[tid] = cur
+        row.update(completed=cur.completed, scanned=end)
+        if cur.rewound:
+            self.forget(tid)
+        for kind, text in fresh:
+            note = make(self.owner, row, kind, text)
+            self.recent.appendleft(note)
+            self.post("show", (note, config.copy(), False))
+        return bool(fresh)
+
+    def find(self, key):
+        return next((n for n in self.recent if n.key == key and n.owner == self.owner), None)

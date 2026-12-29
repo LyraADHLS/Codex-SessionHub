@@ -1,0 +1,306 @@
+"""Double-buffered Win32 painting for the Codex SessionHub conversation switcher."""
+import ctypes as C
+from ctypes import wintypes as W
+from functools import lru_cache
+
+from switcher import OPTIONS, HEADER, ROW, FOOTER
+from winpaint import Artwork, bind
+
+INK, MUTED, VIOLET = 0x1A2540, 0x64728A, 0x5444D6
+WASH, DIVIDER = 0xF3F2FF, 0xE9ECF4
+NIGHT, EDGE, ICE, FAINT = 0x0D111C, 0x282F47, 0xEDF4FF, 0xA1B1CF
+AQUA, LILAC, MINT = 0x87DEFF, 0xC1ADFF, 0x6BF1C6
+COLORS = {
+    "running": ("执行中", 0x12302F, MINT),
+    "completed": ("任务完成", 0x1C2538, 0xBACAE6),
+    "attention": ("需留意", 0x36291F, 0xFFD092),
+    "aborted": ("已中断", 0x3A2330, 0xFFA4AD),
+    "error": ("有错误", 0x3A2330, 0xFFA4AD),
+    "stale": ("久未更新", 0x36291F, 0xFFD092),
+    "untracked": ("原会话 ↗", 0x181F2F, 0x9DABC6),
+    "unknown": ("待确认", 0x1F243A, LILAC),
+}
+
+
+def color(rgb):
+    return ((rgb & 255) << 16) | (rgb & 0xFF00) | (rgb >> 16)
+
+
+@lru_cache(maxsize=1)
+def graphics():
+    g, u = C.WinDLL("gdi32"), C.WinDLL("user32")
+    handle, n, dc = W.HANDLE, C.c_int, W.HDC
+    bind(g.CreateCompatibleDC, dc, dc)
+    bind(g.CreateCompatibleBitmap, W.HBITMAP, dc, n, n)
+    bind(g.SelectObject, handle, dc, handle)
+    bind(g.DeleteDC, W.BOOL, dc)
+    bind(g.DeleteObject, W.BOOL, handle)
+    bind(g.GetStockObject, handle, n)
+    bind(g.SetDCBrushColor, W.COLORREF, dc, W.COLORREF)
+    bind(g.SetTextColor, W.COLORREF, dc, W.COLORREF)
+    bind(g.SetBkMode, n, dc, n)
+    bind(g.RoundRect, W.BOOL, dc, n, n, n, n, n, n)
+    bind(g.CreateFontW, W.HFONT, *([n] * 5 + [W.DWORD] * 8 + [W.LPCWSTR]))
+    bind(g.BitBlt, W.BOOL, dc, n, n, n, n, dc, n, n, W.DWORD)
+    bind(u.DrawTextW, n, dc, W.LPCWSTR, n, C.POINTER(W.RECT), W.UINT)
+    bind(u.DrawIconEx, W.BOOL, dc, n, n, W.HICON, n, n, W.UINT, W.HBRUSH, W.UINT)
+    return g, u
+
+
+class Canvas:
+    def __init__(self, target, width, height, scale, icon):
+        self.g, self.u = graphics()
+        g = self.g
+        self.target, self.scale, self.icon = target, scale, icon
+        self.width, self.height = width, height
+        self.dc = g.CreateCompatibleDC(target)
+        self.bitmap = g.CreateCompatibleBitmap(target, width, height)
+        if not self.dc or not self.bitmap:
+            if self.dc:
+                g.DeleteDC(self.dc)
+            if self.bitmap:
+                g.DeleteObject(self.bitmap)
+            raise OSError("悬浮窗绘制资源暂不可用")
+        self.previous = g.SelectObject(self.dc, self.bitmap)
+        g.SelectObject(self.dc, g.GetStockObject(18))  # DC_BRUSH
+        g.SelectObject(self.dc, g.GetStockObject(8))   # NULL_PEN
+        g.SetBkMode(self.dc, 1)
+        self.fonts = {}
+
+    def px(self, logical):
+        return round(logical * self.scale)
+
+    def box(self, x, y, w, h, rgb, radius=0):
+        p, g = self.px, self.g
+        g.SetDCBrushColor(self.dc, color(rgb))
+        d = p(radius * 2)
+        g.RoundRect(self.dc, p(x), p(y), p(x + w), p(y + h), d, d)
+
+    def dot(self, x, y, w, h, rgb):
+        s = self.scale
+        if not Artwork.ellipse(self.dc, x * s, y * s, w * s, h * s, rgb):
+            self.box(x, y, w, h, rgb, min(w, h) / 2)
+
+    def text(self, value, x, y, w, h, size, rgb, bold=False, align=0, wrap=False, face=None):
+        if not value:
+            return
+        p, g = self.px, self.g
+        face = face or ("Segoe UI" if value.isascii() else "Microsoft YaHei UI")
+        key = (size, bold, face)
+        if key not in self.fonts:
+            self.fonts[key] = g.CreateFontW(-p(size), 0, 0, 0, 600 if bold else 400,
+                                            0, 0, 0, 1, 0, 0, 5, 0, face)
+        g.SelectObject(self.dc, self.fonts[key])
+        g.SetTextColor(self.dc, color(rgb))
+        rect = W.RECT(p(x), p(y), p(x + w), p(y + h))
+        # Vertical centering, single line, keep literal ampersands and ellipsize.
+        flags = 0x8810 if wrap else 0x8824
+        self.u.DrawTextW(self.dc, value, -1, C.byref(rect), flags | align)
+
+    def logo(self, x, y, size):
+        p = self.px
+        self.u.DrawIconEx(self.dc, p(x), p(y), self.icon, p(size), p(size), 0, None, 3)
+
+    def blit(self, target):
+        self.g.BitBlt(target, 0, 0, self.width, self.height, self.dc, 0, 0, 0xCC0020)
+
+    def finish(self):
+        self.blit(self.target)
+        self.close()
+
+    def close(self):
+        g = self.g
+        g.SelectObject(self.dc, self.previous)
+        g.DeleteDC(self.dc)
+        g.DeleteObject(self.bitmap)
+        for font in self.fonts.values():
+            g.DeleteObject(font)
+
+
+def badge(view, notice=""):
+    if view.problem or notice:
+        return "!"
+    if not view.owner:
+        return "…"
+    return count_label(view.completed)
+
+
+def count_label(n):
+    return "99+" if n > 99 else str(int(n)) if n else ""
+
+
+def badge_width(label):
+    return 25 if len(label) > 2 else 18 if label else 0
+
+
+def _orb(c, art, view, notice):
+    c.box(0, 0, 44, 44, 0x040611)
+    if not art.paint(c.dc, "mark", 0, 0, c.width, c.height):
+        c.logo(9, 9, 26)
+    label = badge(view, notice)
+    if label:
+        fill = 0xFFB28D if label == "!" else AQUA
+        width = badge_width(label)
+        x = 44 - width
+        if width == 18:
+            c.dot(x, 0, width, 17, 0x040611)
+            c.dot(x + 1.5, 1.5, width - 3, 14, fill)
+        else:
+            c.box(x, 0, width, 17, 0x040611, 8)
+            c.box(x + 1.5, 1.5, width - 3, 14, fill, 7)
+        c.text(label, x + 1, 0, width - 2, 16.5, 10 if len(label) > 1 else 11, NIGHT, True, 1)
+    if view.running and not view.problem:
+        c.dot(27.5, 31.5, 9, 9, 0x091221)
+        c.dot(29, 33, 6, 6, MINT)
+
+
+def _icon(c, key, glyph, x, hover):
+    if hover == key:
+        c.box(x, 10, 28, 28, 0x502636 if key == "collapse" else 0x293657, 8)
+    c.text(glyph, x, 7, 28, 32, 17 if key == "settings" else 19,
+           ICE if hover == key else 0xB8C7E6, False, 1, face="Segoe UI Symbol")
+
+
+def _settings(c, layout, hover, notice, saving):
+    v, w = layout.view, layout.width
+    exiting = layout.mode == "exit"
+    _icon(c, "back", "‹", 8, hover)
+    _icon(c, "collapse", "×", w - 34, hover)
+    c.text("确认退出？" if exiting else "悬浮球设置", 43, 0, w - 86, HEADER, 15, ICE, True)
+    c.box(13, 47, w - 26, 1, EDGE)
+    if exiting:
+        c.text("退出后将停止接收提醒，", 17, 56, w - 34, 23, 13, FAINT)
+        c.text(notice or "未发送的草稿将清空。", 17, 80, w - 34, 23, 13, 0xFFB28D)
+        c.box(14, 122, 100, 36, 0x283B59 if hover == "back" else 0x19253C, 8)
+        c.text("取消", 14, 122, 100, 36, 13, ICE, False, 1)
+        c.box(126, 122, 108, 36, 0xCC476C if hover == "quit" else 0x9A3457, 8)
+        c.text("确认退出", 126, 122, 108, 36, 13, ICE, True, 1)
+        return
+    opts = v.options or (False,) * len(OPTIONS)
+    for i, (key, label) in enumerate(OPTIONS):
+        y = 53 + i * 40
+        active = v.owner and (not i or opts[0])
+        if hover == key and active:
+            c.box(10, y + 1, w - 20, 38, 0x1A263D, 8)
+        c.text(label, 19, y, 127, 40, 13, ICE if active else FAINT)
+        if i == 0 and v.owner:
+            detail = ("含进度" if opts[1] else "仅完成") if opts[0] else "已关闭"
+            c.text(detail, 123, y, 56, 40, 11, LILAC, False, 2)
+        on = active and opts[i]
+        c.box(w - 54, y + 11, 35, 19, 0x455278 if key in saving else AQUA if on else 0x35415C, 9.5)
+        c.dot(w - 35 if on else w - 51, y + 14, 13, 13, NIGHT if on else ICE)
+    c.box(14, 214, w - 28, 1, EDGE)
+    if notice or not v.owner:
+        c.text(notice or "连接后可更改提醒选项", 15, 219, w - 30, 32, 11, 0xFFB28D, False, 1)
+    else:
+        c.text(f"本次已完成 {v.completed} 项", 19, 219, w - 96, 32, 12, FAINT)
+        c.text("清零", w - 68, 219, 54, 32, 12,
+               (ICE if hover == "clearCount" else AQUA) if v.completed else 0x667490, False, 1)
+    c.box(14, 270, w - 28, 36, 0x542939 if hover == "exit" else 0x2D1E2C, 8)
+    c.text("完全退出", 14, 270, w - 28, 36, 13, 0xFFABB8, True, 1)
+
+
+def _alert(c, art, layout, hover, alert, queued):
+    if not alert:
+        return
+    note, prefs = alert
+    w, h = layout.width, layout.height
+    if not art.paint(c.dc, "mark", c.px(10), c.px(14), c.px(42), c.px(42)):
+        c.logo(14, 18, 34)
+    c.text(note.title, 61, 7, w - 102, 22, 14, ICE, True)
+    _icon(c, "collapse", "×", w - 34, hover)
+    detail = " ".join(note.text.split())[:140] if prefs["preview"] else note.kind
+    if not detail:
+        detail = "新消息"
+    if queued and prefs["preview"]:
+        detail = note.kind + " · " + detail
+    ink = MINT if note.kind == "任务完成" else LILAC
+    c.text(detail, 61, 29, w - 83, 17, 11, FAINT if prefs["preview"] else ink)
+    if queued:
+        c.text(f"下一条 ({queued})  ›", w - 99, 45, 82, 19, 11,
+               ICE if hover == "nextAlert" else AQUA, True, 2)
+    elif prefs["preview"]:
+        c.text(note.kind, w - 86, 45, 68, 19, 11, ink, False, 2)
+    c.text("查看示例" if note.demo else "查看并回复  ›", 61, 45, w - 83, 19, 11,
+           ICE if hover == "read" else AQUA, True)
+
+
+def draw(c, art, layout, hover="", notice="", alert=None, chat=None, saving=(), queued=0):
+    """Paint one static frame for the current surface of the orb window."""
+    v, w, h = layout.view, layout.width, layout.height
+    if layout.mode == "orb":
+        _orb(c, art, v, notice)
+        return
+    c.box(0, 0, w, h, 0x03050D)
+    c.box(1, 1, w - 2, h - 2, 0x455278, 13)
+    c.box(2, 2, w - 4, h - 4, NIGHT, 12)
+    art.paint(c.dc, "horizon", 0, 0, c.width, c.px(HEADER))
+    if layout.mode == "alert":
+        _alert(c, art, layout, hover, alert, queued)
+        return
+    if layout.mode in ("settings", "exit"):
+        _settings(c, layout, hover, notice, saving)
+        return
+    if layout.mode == "chat":
+        chat.draw(c, hover)
+        return
+    if not art.paint(c.dc, "mark", c.px(11), c.px(9), c.px(30), c.px(30)):
+        c.logo(13, 11, 26)
+    c.text("Codex SessionHub", 48, 3, w - 116, 24, 13, ICE, True)
+    c.text(f"{len(v.items)} 个对话" if v.owner else "本机会话", 48, 24, w - 116, 20, 11, FAINT)
+    _icon(c, "settings", "⚙", w - 66, hover)
+    _icon(c, "collapse", "×", w - 34, hover)
+
+    c.box(13, HEADER - 1, w - 26, 1, EDGE)
+    if not layout.items:
+        title = "正在读取对话…" if v.compact else "当前账号暂无可用对话"
+        if not v.owner:
+            title = "请检查 Codex 登录后重新核验" if v.problem else "正在核对本机 Codex 账号…"
+        c.text(title, 10, HEADER, w - 20, ROW, 12, FAINT, False, 1)
+    for i, item in enumerate(layout.items):
+        top = HEADER + i * ROW
+        hot = hover == item.tid
+        if hot:
+            c.box(7, top + 1, w - 14, ROW - 2, 0x1B2843, 8)
+        if item.completed:
+            label = count_label(item.completed)
+            width = (15, 19, 24)[len(label) - 1]
+            c.box(6, top + 7, width, 15, 0x153653, 7)
+            c.text(label, 6, top + 6, width, 16, 10, AQUA, True, 1)
+        c.text(item.title, 34, top + 3, w - 111, 20, 13, AQUA if hot else ICE, True)
+        c.text(item.model, 34, top + 23, 90 if item.combo else w - 50, 16, 11, FAINT)
+        if item.combo:
+            c.text(item.combo, 127, top + 23, w - 143, 16, 11, LILAC, False, 2)
+        label, bg, fg = COLORS.get(item.status, COLORS["unknown"])
+        if chat and item.tid in chat.drafts:
+            label = "发送中" if item.tid in chat.sending else "有草稿"
+            bg, fg = 0x31294D, LILAC
+        if v.problem and item.status != "untracked":
+            label, bg, fg = COLORS["unknown"]
+        c.box(w - 72, top + 4, 58, 19, bg, 6)
+        c.text(label, w - 72, top + 4, 58, 19, 11, fg, False, 1)
+
+    y = h - FOOTER
+    c.box(13, y, w - 26, 1, EDGE)
+    if hover == "board":
+        c.box(8, y + 4, 88, 27, 0x1C2B43, 7)
+    for dx in (0, 6.5):
+        for dy in (0, 6.5):
+            c.box(16 + dx, y + 12 + dy, 5, 5, AQUA, 1)
+    c.text("打开看板", 34, y, 68, FOOTER, 12, AQUA, True)
+    if not v.owner:
+        c.text("未连接" if v.problem else "正在连接", 104, y, w - 120, FOOTER, 11, FAINT, False, 2)
+    elif notice:
+        c.text(notice, 100, y, w - 115, FOOTER, 11, 0xFFB28D, False, 2)
+    elif v.problem and layout.pages == 1:
+        c.text("同步暂时中断", 105, y, w - 120, FOOTER, 11, 0xFFB28D, False, 2)
+    elif layout.pages > 1:
+        for key, x, glyph, ok in (("prev", w - 108, "‹", layout.page > 0),
+                                  ("next", w - 34, "›", layout.page + 1 < layout.pages)):
+            if hover == key and ok:
+                c.box(x, y + 4, 28, 27, 0x1C2B43, 7)
+            c.text(glyph, x, y - 2, 28, FOOTER, 21, AQUA if ok else 0x465574, False, 1)
+        c.text(f"{layout.page + 1} / {layout.pages}", w - 81, y, 48, FOOTER, 11, ICE, True, 1)
+    else:
+        label = f"执行中 {v.running}" + (f"  ·  完成 {v.completed}" if v.completed else "")
+        c.text(label if v.items else "等待同步", 100, y, w - 115, FOOTER, 11, FAINT, False, 2)

@@ -1,0 +1,361 @@
+#noticeBell {
+  position: relative;
+  color: #516077;
+  font-size: 12px;
+  width: auto;
+  padding: 6px 8px;
+  gap: 6px;
+}
+#noticeBell.withNews::after {
+  position: absolute;
+  content: "";
+  left: 19px;
+  top: 4px;
+  width: 7px;
+  height: 7px;
+  background: #6552e4;
+  border-radius: 50%;
+  border: 1.5px solid #fff;
+}
+#modal:has(#noticePane) {
+  width: min(590px, 95vw);
+}
+#modal:has(#noticePane) .dialogBody {
+  display: flex;
+  flex-direction: column;
+  max-height: min(92vh, 824px);
+  padding: 20px 24px 18px;
+  overflow: hidden;
+}
+#modal:has(#noticePane) .dialogBody > .line {
+  margin-bottom: 12px;
+}
+#modal:has(#noticePane) .dialogBody > :not(#noticePane) {
+  flex-shrink: 0;
+}
+#noticePane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.ntTabs {
+  display: flex;
+  align-items: center;
+  gap: 21px;
+  flex: none;
+  border-bottom: 1px solid var(--line);
+}
+.ntTabs button {
+  font-size: 13px;
+  padding: 6px 2px 10px;
+  gap: 7px;
+  border-radius: 0;
+  color: #667089;
+  border-bottom: 2px solid transparent;
+}
+.ntTabs button[aria-pressed="true"] {
+  border-color: var(--violet);
+  color: var(--violet);
+  font-weight: 600;
+}
+.ntTabs button:hover {
+  background: transparent;
+  color: var(--violet);
+}
+#ntCount {
+  font-size: 12px;
+  min-width: 22px;
+  line-height: 18px;
+  padding-inline: 5px;
+  border-radius: 10px;
+  background: #eef0f7;
+}
+#noticeContent {
+  overflow: auto;
+  min-height: 0;
+  margin: 0 -7px;
+  padding-inline: 7px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+#ntFields {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+#ntFields:disabled {
+  opacity: 0.55;
+}
+.ntHeading {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+  padding: 15px 0 12px;
+}
+.ntHeading h3 {
+  font-size: 14px;
+  line-height: 22px;
+}
+.ntHeading small,
+.ntThread small,
+.ntEmpty small {
+  font-size: 12px;
+  color: #68748a;
+  display: block;
+  margin-top: 2px;
+}
+:is(#ntEnabled, #ntProgress) {
+  margin-right: 2px;
+  flex: none;
+  appearance: none;
+  width: 37px;
+  height: 21px;
+  border-radius: 24px;
+  background: #a4acbd;
+  transition: background 0.15s;
+}
+:is(#ntEnabled, #ntProgress)::after {
+  content: "";
+  display: block;
+  margin: 3px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px #17234528;
+  transition: transform 0.15s;
+}
+:is(#ntEnabled, #ntProgress):checked {
+  background: var(--violet);
+}
+:is(#ntEnabled, #ntProgress):checked::after {
+  transform: translateX(16px);
+}
+.ntChoices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.ntProgress {
+  border-block: 1px solid var(--line);
+  padding-block: 12px;
+  cursor: pointer;
+}
+.ntProgress b {
+  font-size: 14px;
+}
+.ntChoices {
+  column-gap: 21px;
+  padding: 16px 1px;
+  border-bottom: 1px solid var(--line);
+}
+.ntChoices label {
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  color: #48546e;
+  gap: 8px;
+}
+.ntChoices label:first-child {
+  grid-column: 1 / -1;
+}
+.ntChoices select {
+  margin-left: auto;
+  margin-right: auto;
+  min-width: 0;
+  flex: 1;
+  max-width: 155px;
+  font-size: 13px;
+}
+.ntThread {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px 1px;
+  border-top: 1px solid #eff0f5;
+}
+.ntThread:first-child {
+  border-top: none;
+  padding-top: 2px;
+}
+.ntThread:last-child {
+  padding-bottom: 4px;
+}
+.ntThread .tile {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 10px;
+}
+.ntInfo {
+  min-width: 0;
+  flex: 1;
+}
+.ntInfo b,
+.ntInfo small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ntInfo b {
+  font-size: 13px;
+}
+.ntInfo small {
+  font-variant-numeric: tabular-nums;
+}
+.ntThread select {
+  min-width: 130px;
+  font-size: 13px;
+}
+.ntThread select.ntCustom {
+  color: #5542cf;
+  background: #f7f6ff;
+  border-color: #ded9ff;
+}
+#ntRecent {
+  min-height: min(345px, 42vh);
+}
+#ntList .ntThread {
+  padding: 13px 0;
+}
+#ntList .link,
+#ntClear {
+  font-size: 13px;
+}
+.ntExcerpt {
+  font-size: 13px;
+  color: #424e67;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  margin-top: 6px;
+}
+.ntEmpty {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+  text-align: center;
+  padding: 40px 0;
+}
+.ntEmpty svg {
+  width: 30px;
+  height: 30px;
+  color: #7d72d2;
+  margin-bottom: 8px;
+}
+#ntFeedback:not(:empty) {
+  padding-top: 10px;
+  font-size: 12px;
+  color: #5f6783;
+  flex: none;
+}
+#modal:has(#noticePane) #err:empty {
+  display: none;
+}
+#modal:has(#noticePane) .actions {
+  padding-top: 14px;
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+  align-items: center;
+}
+#ntTest {
+  order: -1;
+  margin-right: auto;
+  font-size: 13px;
+}
+@media (max-width: 1090px) {
+  #noticeBell span {
+    display: none;
+  }
+  #noticeBell {
+    padding: 5px;
+  }
+  #noticeBell.withNews::after {
+    left: 16px;
+  }
+}
+@media (min-width: 901px) and (max-width: 1000px) {
+  header {
+    gap: 6px;
+    padding-inline: 16px;
+  }
+  #sync {
+    font-size: 0;
+  }
+}
+@media (max-width: 510px) {
+  header .crumb,
+  header .sep + span,
+  header .sep {
+    display: none;
+  }
+  header #place {
+    white-space: nowrap;
+  }
+  #modal:has(#noticePane) .dialogBody {
+    padding: 15px 16px 14px;
+  }
+  .ntChoices {
+    column-gap: 8px;
+  }
+  .ntChoices label:not(.check) {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .ntChoices select {
+    flex: auto;
+    max-width: none;
+    margin: 0;
+  }
+  .ntThread {
+    gap: 8px;
+  }
+  .ntThread select {
+    min-width: 0;
+    width: 117px;
+    padding: 5px;
+    font-size: 12px;
+  }
+  #modal:has(#noticePane) .actions {
+    gap: 6px;
+  }
+  #modal:has(#noticePane) .actions button {
+    padding: 7px 9px;
+  }
+}
+@media (max-width: 385px) {
+  #place {
+    display: none;
+  }
+  .ntThread .tile {
+    display: none;
+  }
+  #ntTest svg {
+    display: none;
+  }
+}
+@media (max-height: 410px) {
+  #modal:has(#noticePane) .dialogBody {
+    display: block;
+    overflow: auto;
+  }
+  #noticeContent {
+    overflow: visible;
+  }
+}
+@media (forced-colors: active) {
+  :is(#ntEnabled, #ntProgress) {
+    appearance: auto;
+  }
+  :is(#ntEnabled, #ntProgress):after {
+    display: none;
+  }
+}

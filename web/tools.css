@@ -1,0 +1,687 @@
+/* Compact metadata and links. Ordinary labels stay muted, links stay blue. */
+.workMeta {
+  min-width: 0;
+}
+.workHead .workIcon .tile {
+  width: 36px;
+  height: 36px;
+}
+.cardName {
+  font: inherit;
+  color: inherit;
+  display: block;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  border-radius: 3px;
+}
+.cardName:hover {
+  background: none;
+  color: var(--violet);
+}
+.modelText {
+  font-size: 12px;
+  line-height: 18px;
+  color: #63708b;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.015em;
+}
+.workHead {
+  padding-top: 14px;
+}
+.workContent {
+  padding-block: 11px;
+}
+.workContent > div > span {
+  color: #667089;
+}
+.workRefs {
+  display: flex;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 22px;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+.workCard:not(.expanded) .workRefs p {
+  -webkit-line-clamp: 2;
+}
+.linkMode .workCard:not(.expanded) .workContent p:has(.textRef) {
+  display: block;
+  overflow: visible;
+}
+.workActions {
+  flex-wrap: wrap;
+  gap: 1px;
+  padding: 7px 10px;
+}
+.workActions .moreActions {
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: #77819a;
+}
+.workActions .newLink {
+  text-align: center;
+}
+.workActions .queued:not(:empty) {
+  order: 3;
+  font-size: 12px;
+}
+.workCard.attention .workSignal {
+  font-size: 13px;
+}
+.workCard.attention .workSignal p {
+  -webkit-line-clamp: 2;
+}
+.workCard.attention .workSignal b {
+  font-weight: 600;
+}
+.workSignal {
+  padding-inline: 10px;
+}
+#board .workActions .replyToggle {
+  order: 0;
+  padding-inline: 10px;
+}
+#board .workActions .moreActions {
+  order: 1;
+}
+#board .workActions .quietLink {
+  order: -1;
+}
+
+.workActions .queued:empty {
+  display: none;
+}
+.workActions .quietLink {
+  font-size: 12px;
+}
+.workActions .replyToggle {
+  padding: 5px 10px;
+}
+.workCard .workPrompt,
+.workCard .workReply {
+  gap: 8px;
+}
+#boardTabs button {
+  padding-inline: 9px;
+}
+#boardTabs [data-filter="results"] span {
+  color: #285fae;
+  background: #e3efff;
+}
+#boardSearch {
+  min-width: 166px;
+}
+#layoutSwitch {
+  font-size: 12px;
+  color: #516077;
+  gap: 6px;
+  padding: 6px 7px;
+}
+#layoutSwitch svg {
+  width: 16px;
+  height: 16px;
+}
+#floatSwitch {
+  width: auto;
+  font-size: 12px;
+  color: #516077;
+  gap: 6px;
+  padding: 6px 8px;
+}
+#floatSwitch svg {
+  width: 17px;
+  height: 17px;
+}
+#cardGrid.dense {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  overflow: hidden;
+}
+#cardGrid.dense:empty,
+#cardGrid.dense:not(:has(.workCard:not([hidden]))) {
+  display: none;
+}
+.dense .workCard {
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  min-width: 0;
+  box-shadow: none;
+}
+.dense .workCard:not(:has(~ .workCard:not([hidden]))) {
+  border-bottom: 0;
+}
+.dense .workCard:hover {
+  background: #fafbff;
+}
+.dense .workCard:focus-within {
+  box-shadow: inset 3px 0 #8476f4;
+}
+.dense .workCard.hasCompletions .workHead .tile {
+  position: relative;
+}
+.dense .workCard.hasCompletions .tile::after {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #705de7;
+  top: -2px;
+  right: -2px;
+  border: 2px solid white;
+}
+@media (min-width: 761px) {
+  .dense .workCard {
+    display: grid;
+    grid-template-columns: minmax(184px, 22%) minmax(0, 1fr) 189px;
+    align-items: center;
+    padding: 16px 19px;
+    column-gap: 16px;
+  }
+  .dense .workHead {
+    display: grid;
+    grid-template-columns: 35px auto minmax(0, 1fr);
+    align-items: center;
+    padding: 0;
+    gap: 5px 8px;
+  }
+  .dense .workMeta {
+    grid-column: 2/4;
+  }
+  .dense .workHead .tile {
+    width: 34px;
+    height: 34px;
+  }
+  .dense .workStatus {
+    grid-column: 2;
+  }
+  .dense .workStatus .pill {
+    font-size: 11px;
+    padding: 3px 7px;
+  }
+  .dense .workHead time {
+    font-size: 11px;
+    color: #757e95;
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dense .workHead h2 {
+    font-size: 15px;
+  }
+  .dense .workContent {
+    padding: 0;
+    min-width: 0;
+  }
+  .dense .workReply {
+    min-height: 0;
+    margin-top: 4px;
+  }
+  .dense .workSignal {
+    margin-top: 6px;
+    padding-block: 3px;
+  }
+  .dense .workActions {
+    border: 0;
+    border-left: 1px solid #edf0f6;
+    padding: 2px 0 2px 9px;
+    justify-content: flex-end;
+    gap: 3px 1px;
+    align-content: center;
+  }
+  .dense .workActions .grow {
+    display: none;
+  }
+  .dense .workActions button {
+    font-size: 12px;
+    padding: 5px 7px;
+  }
+  .dense .workActions .newLink {
+    order: -2;
+  }
+  .dense .workActions .replyToggle {
+    order: -1;
+    margin-left: 5px;
+  }
+  .dense .cardEditor {
+    grid-column: 2/4;
+    padding: 9px 0 0;
+  }
+}
+@media (max-width: 760px) {
+  .dense .workActions {
+    border: 0;
+    padding-top: 1px;
+  }
+  .dense .workContent {
+    padding-block: 6px;
+  }
+  .dense .workReply {
+    min-height: 0;
+    margin-top: 3px;
+  }
+  .dense .workHead {
+    padding-top: 10px;
+  }
+  #floatSwitch span,
+  #layoutSwitch span {
+    display: none;
+  }
+  #floatSwitch {
+    padding: 5px;
+  }
+  #layoutSwitch {
+    padding: 5px;
+  }
+}
+@media (max-width: 375px) {
+  #place {
+    max-width: 44px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  header .crumb,
+  header .sep + span {
+    display: none;
+  }
+}
+.textRef,
+button.textRef {
+  appearance: none;
+  display: inline;
+  vertical-align: baseline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  text-align: inherit;
+  font: inherit;
+  font-weight: 500;
+  line-height: inherit;
+  white-space: inherit;
+  overflow-wrap: anywhere;
+  word-break: inherit;
+  text-underline-offset: 3px;
+  text-decoration-line: underline;
+  text-decoration-color: #bdd4f9;
+  color: #145fc6;
+  background: none;
+  cursor: pointer;
+}
+.textRef small {
+  color: inherit;
+  font-size: 12px;
+}
+.textRef:hover,
+button.textRef:hover,
+.textRef:focus-visible {
+  color: #104d9e;
+  text-decoration-color: currentColor;
+  background: #eaf2ff;
+}
+.textRef:active {
+  transform: none;
+}
+#targetInfo .quote {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+#modal .actions,
+#targetInfo .actions {
+  flex-wrap: wrap;
+}
+#keyDialog {
+  width: min(654px, 95vw);
+}
+#keyDialog .dialogBody {
+  display: flex;
+  flex-direction: column;
+  max-height: min(91vh, 830px);
+  padding: 21px 25px 0;
+}
+#keyDialog .dialogBody > :not(section) {
+  flex-shrink: 0;
+}
+#keyDialog section {
+  display: flex;
+  flex-direction: column;
+  min-height: 96px;
+}
+#keyDialog #functionKeys {
+  min-height: 65px;
+}
+#keyDialog #keyRows,
+#threadKeyRows {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px 4px;
+  margin: 0 -4px;
+}
+#keyTabs {
+  display: flex;
+  gap: 23px;
+  margin: 3px 0 9px;
+  border-bottom: 1px solid var(--line);
+}
+#keyTabs button {
+  border-radius: 0;
+  padding: 9px 0;
+  font-size: 14px;
+  border-bottom: 2px solid transparent;
+}
+#keyTabs button[aria-pressed="true"] {
+  color: var(--violet);
+  border-color: currentColor;
+  font-weight: 600;
+}
+#keyTabs button:hover {
+  background: none;
+  color: var(--violet);
+}
+.keyTools {
+  justify-content: space-between;
+  margin: 0 0 8px;
+}
+.keyTools .link {
+  padding-right: 0;
+}
+#keyDialog .keyTools .search {
+  flex: 1;
+  max-width: 300px;
+  margin: 0;
+  min-width: 0;
+}
+.keyTools input {
+  min-width: 0;
+}
+#keyDialog #keyEmpty {
+  text-align: center;
+  padding: 20px 0;
+}
+.threadKeyRow.keyRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 117px 167px 25px;
+  gap: 9px;
+  padding: 11px 0;
+}
+.threadKeyRow .keyName {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+}
+.threadKeyRow .tile {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+.keyAbout {
+  min-width: 0;
+}
+.keyAbout b,
+.keyAbout small {
+  display: block;
+}
+.keyAbout b {
+  font-weight: 600;
+  font-size: 14px;
+}
+.keyAbout small {
+  margin-top: 1px;
+  color: #6d778f;
+  font-size: 11px;
+}
+.threadKeyRow select {
+  width: 100%;
+  padding-inline: 7px 2px;
+  color: #42516a;
+  font-weight: 400;
+  height: 34px;
+}
+.threadKeyRow .keyRecord {
+  width: 100%;
+  max-width: none;
+  flex-wrap: wrap;
+}
+.threadBadge {
+  display: block;
+  margin-top: 4px;
+  background: #f1f1fb;
+  color: #51499a;
+  border-radius: 4px;
+  font:
+    600 11px/16px "Segoe UI",
+    sans-serif;
+  padding: 1px 6px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.threadBadge:hover {
+  background: #e8e7fc;
+  color: #4436a8;
+}
+#keyDialog .dialogBody > .line:first-child {
+  margin-bottom: 4px;
+}
+#keyDialog p {
+  margin: 3px 0 14px;
+  font-size: 12px;
+}
+#keyRows h3 {
+  font-size: 12px;
+  color: #6d758b;
+  margin: 15px 0 3px;
+}
+.keyRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 5px 0;
+}
+.keyRow + .keyRow {
+  border-top: 1px solid #eff0f5;
+}
+.keyRow > span {
+  flex: 1;
+  font-size: 13px;
+}
+.keyRecord {
+  width: 173px;
+  max-width: 54%;
+  min-height: 34px;
+  padding: 6px;
+  gap: 4px;
+  color: #3c4960;
+  border: 1px solid #e2e5ef;
+  background: #fbfbfe;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.keyRecord kbd {
+  font:
+    600 12px/1.3 "Segoe UI",
+    sans-serif;
+  padding: 2px 6px;
+  border-radius: 5px;
+  min-width: 22px;
+  background: white;
+  border: 1px solid #d9ddea;
+  box-shadow: 0 1px 0 #d9ddea;
+}
+.keyClear {
+  width: 25px;
+  height: 26px;
+  color: #7f89a1;
+}
+.keyClear:disabled {
+  opacity: 0.28;
+}
+.keyClear svg {
+  width: 15px;
+  height: 15px;
+}
+.keyRecord.emptyKey {
+  color: #727b91;
+}
+.keyRecord:hover {
+  background: #f0f0fe;
+}
+.keyRecord[aria-pressed="true"] {
+  border-color: #8378e1;
+  background: #f2efff;
+  color: #5240c6;
+}
+#keyHint {
+  font-size: 12px;
+  padding: 9px 11px;
+  border-radius: 7px;
+  margin: 12px 0 1px;
+  color: #485671;
+  background: #f4f6fb;
+  overflow-wrap: anywhere;
+  max-height: 84px;
+  overflow: auto;
+}
+#keyHint.bad {
+  background: #fff0ec;
+  color: #a33d24;
+}
+#keyDialog .actions {
+  position: sticky;
+  bottom: 0;
+  background: white;
+  margin: 0;
+  padding: 16px 0 20px;
+}
+#keyDialog .actions button {
+  padding: 7px 12px;
+}
+#keyDialog #keyDefaults {
+  padding-left: 0;
+}
+#keyDialog .actions .grow {
+  min-width: 0;
+}
+@media (max-width: 900px) {
+  #boardTabs button {
+    padding-inline: 7px;
+  }
+  header {
+    gap: 6px;
+  }
+}
+@media (max-width: 690px) {
+  .workActions {
+    padding: 6px 8px;
+  }
+  .workActions .replyToggle {
+    padding: 5px 7px;
+  }
+  .modelText {
+    font-size: 11px;
+  }
+  .workHead .workIcon .tile {
+    width: 31px;
+    height: 31px;
+  }
+  #boardTabs button {
+    padding-inline: 6px;
+  }
+  #keyDialog .dialogBody {
+    padding: 16px 15px 0;
+  }
+  .threadKeyRow.keyRow {
+    grid-template-columns: minmax(0, 1fr) 111px 26px;
+    gap: 7px 5px;
+  }
+  .threadKeyRow .keyName {
+    grid-column: 1 / -1;
+  }
+  .threadKeyRow select {
+    grid-row: 2;
+    grid-column: 2;
+  }
+  .threadKeyRow .keyRecord {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .threadKeyRow .keyClear {
+    grid-column: 3;
+    grid-row: 2;
+  }
+  .keyRow {
+    gap: 4px;
+  }
+  .keyRecord {
+    width: 45%;
+    padding-inline: 2px;
+    flex-wrap: wrap;
+  }
+  .keyRecord kbd {
+    padding: 2px 4px;
+    font-size: 11px;
+  }
+  .keyRow > span {
+    font-size: 12px;
+  }
+  #keyDialog .actions {
+    gap: 4px;
+  }
+  #keyDialog .actions button {
+    font-size: 12px;
+    padding: 7px 8px;
+  }
+}
+@media (max-height: 540px) {
+  #keyDialog .dialogBody {
+    display: block;
+  }
+  #keyDialog section {
+    display: block;
+  }
+  #threadKeyRows,
+  #keyRows {
+    overflow: visible;
+  }
+}
+@media (max-width: 405px) {
+  .workHead {
+    flex-wrap: nowrap;
+    gap: 5px;
+  }
+  .workHead h2 {
+    max-width: 100%;
+  }
+  .workHead time {
+    font-size: 10px;
+  }
+  #sync {
+    display: none;
+  }
+  .workActions button {
+    padding-inline: 4px;
+  }
+  .workActions .quietLink {
+    font-size: 11px;
+  }
+  header {
+    padding-inline: 9px;
+  }
+  #keyDialog .actions button {
+    padding: 7px 6px;
+  }
+  .head h1 {
+    font-size: 19px;
+  }
+}

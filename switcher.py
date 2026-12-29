@@ -1,0 +1,259 @@
+"""Small, immutable view for the always-on-top conversation switcher."""
+from dataclasses import dataclass
+
+DEFAULTS = dict(enabled=True, compact=True, position=None, chatSize=None)
+WIDTH, HEADER, ROW, FOOTER = 248, 48, 44, 36
+COMPACT = (44, 44)
+MAX_ROWS = 5
+OPTIONS = (("enabled", "任务提醒"), ("progress", "实时进度提醒"),
+           ("preview", "显示消息摘要"), ("sound", "播放提示音"))
+CHAT_MIN = (356, 360)
+CHAT_DEFAULT = (540, 588)
+PAGES = {"orb": COMPACT, "alert": (268, 70), "chat": CHAT_DEFAULT,
+         "settings": (WIDTH, 320), "exit": (WIDTH, 174)}
+
+
+def preferences(values):
+    if not isinstance(values, dict):
+        return DEFAULTS.copy()
+    result = DEFAULTS.copy()
+    if type(values.get("compact")) is bool:
+        result["compact"] = values["compact"]
+    pos = values.get("position")
+    if (isinstance(pos, (list, tuple)) and len(pos) == 2
+            and all(type(x) is int and abs(x) < 1000000 for x in pos)):
+        result["position"] = list(pos)
+    size = values.get("chatSize")
+    if (isinstance(size, (list, tuple)) and len(size) == 2
+            and all(type(x) is int and lo <= x <= 16384 for x, lo in zip(size, CHAT_MIN))):
+        result["chatSize"] = list(size)
+    return result
+
+
+@dataclass(frozen=True)
+class Item:
+    tid: str
+    title: str
+    model: str
+    combo: str
+    status: str
+    completed: int
+    context: str = ""
+
+
+@dataclass(frozen=True)
+class View:
+    owner: str = ""
+    enabled: bool = False
+    compact: bool = False
+    position: tuple = ()
+    items: tuple = ()
+    problem: bool = False
+    counts: tuple = ()
+    options: tuple = ()
+    chat_size: tuple = ()
+
+    @property
+    def completed(self):
+        return self.counts[0] if self.counts else sum(item.completed for item in self.items)
+
+    @property
+    def running(self):
+        return self.counts[1] if self.counts else sum(item.status == "running" for item in self.items)
+
+
+def project(identity, profile, catalog, rows, problem=""):
+    """Keep message bodies, paths, rule text and authentication data out of the panel."""
+    if not identity:
+        return View(enabled=True, compact=True, problem=bool(problem))
+    owner = identity["id"]
+    prefs = profile["floating"]
+    chat_size = tuple(prefs.get("chatSize") or ())
+    cfg = profile.get("notifications", {})
+    options = (cfg.get("enabled", True), cfg.get("mode", "B") == "A",
+               cfg.get("preview", False), profile.get("sound", True))
+    if prefs["compact"]:
+        # The orb has no conversation targets. Neither sorting the catalog nor
+        # publishing its names is necessary until someone opens the list.
+        completed = sum(int(row.get("completed", 0)) for row in rows.values())
+        running = sum(row.get("status") == "running" for row in rows.values())
+        return View(owner, True, True, tuple(prefs["position"] or ()),
+                    problem=bool(problem), counts=(completed, running), options=options,
+                    chat_size=chat_size)
+    # Dashboard order is stable while replies stream in. Untracked chats stay
+    # reachable without adding them to the dashboard or inspecting their logs.
+    order = [tid for tid in profile["ids"] if tid in catalog]
+    extra = catalog.keys() - set(order)
+    order.extend(sorted(extra, key=lambda tid: (catalog[tid]["title"].casefold(), tid)))
+    titles = {}
+    for tid in order:
+        name = catalog[tid]["title"]
+        titles[name] = titles.get(name, 0) + 1
+    items = []
+    for tid in order:
+        meta, row = catalog[tid], rows.get(tid, {})
+        name = meta["title"]
+        if titles[name] > 1:
+            name = tid[-6:] + " · " + name
+        model = (row.get("model") or meta.get("model") or "模型未记录")
+        model = model.replace("gpt-", "GPT-").replace("-astra", " Astra")
+        binding = profile["threadKeys"].get(tid, {})
+        combo = binding.get("combo", "") if binding.get("mode") == "codex" else ""
+        status = row.get("status", "unknown") if tid in rows else "untracked"
+        if row.get("flag") and status not in ("aborted", "error", "running"):
+            status = "attention"
+        items.append(Item(tid, name, model, combo, status, int(row.get("completed", 0)),
+                          row.get("context", "")))
+    return View(owner, True, prefs["compact"], tuple(prefs["position"] or ()),
+                tuple(items), bool(problem), options=options, chat_size=chat_size)
+
+
+def fit_chat(size, work, scale):
+    """Fit the current screen without shrinking text or overwriting a saved size."""
+    space = ((work[2] - work[0]) / scale, (work[3] - work[1]) / scale)
+    return tuple(max(lo, min(int(limit), wanted)) for lo, limit, wanted in
+                 zip(CHAT_MIN, space, size or CHAT_DEFAULT))
+
+
+def resize_edge(width, height, x, y):
+    if not (0 <= x < width and 0 <= y < height):
+        return ""
+    dx, dy = min(x, width - x), min(y, height - y)
+    if dx <= 16 and dy <= 16:
+        return ("n" if y < height / 2 else "s") + ("w" if x < width / 2 else "e")
+    if dx <= 6:
+        return "w" if x < width / 2 else "e"
+    if dy <= 5:
+        return "n" if y < height / 2 else "s"
+    return ""
+
+
+@dataclass(frozen=True)
+class ChatResize:
+    """Pointer and frame use screen pixels. Only the preference is in logical pixels."""
+    edge: str
+    start: tuple
+    xy: tuple
+    size: tuple
+    scale: float
+    work: tuple
+
+    def at(self, point):
+        origin, logical = [], []
+        for axis, (low, high) in enumerate((("w", "e"), ("n", "s"))):
+            x, length = self.xy[axis], self.size[axis]
+            delta = point[axis] - self.start[axis]
+            if low in self.edge:
+                wanted, limit = length - delta, x + length - self.work[axis]
+            elif high in self.edge:
+                wanted, limit = length + delta, self.work[axis + 2] - x
+            else:
+                wanted = limit = length
+            value = max(CHAT_MIN[axis], min(16384, round(wanted / self.scale),
+                                            round(limit / self.scale)))
+            if round(value * self.scale) > limit and value > CHAT_MIN[axis]:
+                value -= 1
+            logical.append(value)
+            origin.append(x + length - round(value * self.scale) if low in self.edge else x)
+        return tuple(origin), tuple(logical)
+
+
+def place(work, size, position=(), snap=0):
+    """Keep the entire surface inside the nearest monitor's usable work area."""
+    left, top, right, bottom = work
+    width, height = size
+    xmax, ymax = max(left, right - width), max(top, bottom - height)
+    x, y = position or (xmax - 20, (top + ymax) // 2)
+    x, y = max(left, min(xmax, x)), max(top, min(ymax, y))
+    if x - left <= snap:
+        x = left
+    elif xmax - x <= snap:
+        x = xmax
+    if y - top <= snap:
+        y = top
+    elif ymax - y <= snap:
+        y = ymax
+    return x, y
+
+
+def anchor(work, xy, size):
+    """Store the corner nearest the screen edge so expansion grows inward."""
+    x, y = xy
+    w, h = size
+    return [x if 2 * x + w <= work[0] + work[2] else x + w - 1,
+            y if 2 * y + h <= work[1] + work[3] else y + h - 1]
+
+
+def anchored(work, size, position):
+    if not position:
+        return ()
+    x, y = position
+    w, h = size
+    return (x if 2 * x <= work[0] + work[2] else x - w + 1,
+            y if 2 * y <= work[1] + work[3] else y - h + 1)
+
+
+class Layout:
+    """Drawing and hit testing share logical pixels and one immutable page."""
+
+    def __init__(self, view, page=0, available=1024, mode=None, chat_size=()):
+        self.view = view
+        self.mode = mode or ("orb" if view.compact else "list")
+        self.limit = max(1, min(MAX_ROWS, (available - HEADER - FOOTER) // ROW))
+        self.pages = max(1, (len(view.items) + self.limit - 1) // self.limit)
+        self.page = min(max(page, 0), self.pages - 1)
+        start = self.page * self.limit
+        self.items = view.items[start:start + self.limit] if self.mode == "list" else ()
+        n = max(1, min(self.limit, len(view.items)))
+        self.width, self.height = PAGES.get(self.mode, (WIDTH, HEADER + n * ROW + FOOTER))
+        if self.mode == "chat":
+            self.width, self.height = chat_size or view.chat_size or CHAT_DEFAULT
+
+    def hit(self, x, y):
+        if not (0 <= x < self.width and 0 <= y < self.height):
+            return ""
+        if self.mode == "orb":
+            return "expand"
+        if self.mode == "alert":
+            if x >= self.width - 37 and y < 41:
+                return "collapse"
+            return "read"
+        if self.mode in ("settings", "exit"):
+            if y < HEADER:
+                if x >= WIDTH - 40:
+                    return "collapse"
+                return "back" if x < 42 else "drag"
+            if self.mode == "exit":
+                if 122 <= y < 158:
+                    if 14 <= x < 114:
+                        return "back"
+                    if 126 <= x < WIDTH - 14:
+                        return "quit"
+                return ""
+            if 53 <= y < 213 and self.view.owner:
+                index = int((y - 53) // 40)
+                if index and self.view.options and not self.view.options[0]:
+                    return ""
+                return OPTIONS[index][0]
+            if 179 <= x < WIDTH - 10 and 218 <= y < 252 and self.view.owner and self.view.completed:
+                return "clearCount"
+            return "exit" if 14 <= x < WIDTH - 14 and 270 <= y < 306 else ""
+        if self.mode == "chat":
+            return ""  # The reply controls share their own paint and hit geometry.
+        if y < HEADER:
+            if 7 <= y < 41 and WIDTH - 68 <= x < WIDTH - 36:
+                return "settings"
+            if 7 <= y < 41 and WIDTH - 36 <= x < WIDTH - 4:
+                return "collapse"
+            return "drag"
+        if y >= self.height - FOOTER:
+            if x < 104:
+                return "board"
+            if self.pages > 1:
+                if WIDTH - 110 <= x < WIDTH - 78 and self.page:
+                    return "prev"
+                if WIDTH - 36 <= x < WIDTH - 4 and self.page < self.pages - 1:
+                    return "next"
+            return ""
+        i = int((y - HEADER) // ROW)
+        return self.items[i].tid if i < len(self.items) else ""

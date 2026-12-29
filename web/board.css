@@ -1,0 +1,316 @@
+.boardTools,
+#boardTabs,
+.workHead,
+.workActions,
+.editFoot {
+  display: flex;
+  align-items: center;
+}
+.boardTools {
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 17px;
+}
+#boardTabs {
+  gap: 4px;
+  flex-wrap: wrap;
+}
+#boardTabs button {
+  font-size: 13px;
+  padding: 7px 11px;
+  gap: 7px;
+  border: 1px solid transparent;
+  color: #58627b;
+}
+#boardTabs button[aria-pressed="true"] {
+  background: white;
+  border-color: #e2e3f1;
+  font-weight: 600;
+  color: var(--violet);
+  box-shadow: 0 1px 3px #2931570a;
+}
+#boardTabs button:hover {
+  background: #eeeff8;
+}
+#boardTabs span {
+  font-size: 12px;
+  border-radius: 6px;
+  min-width: 20px;
+  padding: 0 5px;
+  line-height: 19px;
+  font-variant-numeric: tabular-nums;
+  background: #e9ecf5;
+  color: #616c84;
+}
+#boardTabs button[aria-pressed="true"] span,
+#boardTabs [data-filter="news"] span {
+  background: #e9e6ff;
+  color: #5a4bd3;
+}
+#boardTabs [data-filter="focus"] span {
+  background: #ffedd2;
+  color: #985812;
+}
+.boardTools .search {
+  background: #fff;
+}
+.boardTools input {
+  min-width: 140px;
+}
+#cardGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+  margin-bottom: 19px;
+}
+.workCard {
+  background: #fff;
+  border: 1px solid #e2e5ef;
+  border-radius: 16px;
+  min-width: 0;
+  overflow: hidden;
+  box-shadow: 0 2px 5px #29315704;
+}
+.workCard:focus-within {
+  border-color: #c6bff7;
+  box-shadow: 0 1px 7px #5f51dc0c;
+}
+.workHead {
+  gap: 9px;
+  padding: 16px 18px 0;
+}
+.workIcon,
+.workStatus {
+  display: flex;
+  flex: none;
+}
+.workHead h2 {
+  font-size: 16px;
+}
+.workHead time {
+  margin-left: auto;
+  white-space: nowrap;
+  color: #747f96;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.workContent {
+  padding: 13px 18px 14px;
+}
+.workPrompt,
+.workReply,
+.workSignal {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+.workPrompt {
+  color: #59647b;
+  font-size: 13px;
+}
+.workReply {
+  margin-top: 6px;
+  color: #252e43;
+  min-height: 44px;
+}
+.workCard.attention .workReply {
+  min-height: 22px;
+}
+.workContent span {
+  width: 27px;
+  flex: none;
+  font-size: 12px;
+  color: #76819a;
+  font-weight: 500;
+}
+.workReply span {
+  color: #6759c7;
+}
+.workContent p {
+  white-space: pre-line;
+  min-width: 0;
+}
+.workCard:not(.expanded) .workContent p {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+.workCard:not(.expanded) .workReply p {
+  -webkit-line-clamp: 2;
+}
+.workSignal {
+  background: #fff7e8;
+  color: #8a5315;
+  font-size: 12px;
+  gap: 9px;
+  border-radius: 7px;
+  margin-top: 9px;
+  padding: 5px 9px;
+  line-height: 20px;
+}
+.workSignal b {
+  flex: none;
+}
+.workActions {
+  border-top: 1px solid #eff0f6;
+  gap: 4px;
+  padding: 9px 13px;
+}
+.workActions button {
+  font-size: 13px;
+  padding: 5px 7px;
+  gap: 5px;
+}
+.workActions .newLink {
+  font-weight: 600;
+  color: var(--violet);
+}
+.newLink::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.workActions .replyToggle {
+  background: var(--tint);
+  color: #5848ca;
+  padding: 5px 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.workActions .replyToggle:hover {
+  background: #e0dcff;
+}
+.replyToggle svg {
+  width: 14px;
+  height: 14px;
+}
+.workActions .queued {
+  padding: 0 5px;
+  color: #966019;
+}
+.cardEditor {
+  padding: 0 17px 13px;
+}
+.cardEditor .draft {
+  position: relative;
+  margin: 3px 0 9px;
+}
+.cardEditor .draft textarea {
+  min-height: 72px;
+  margin: 0;
+}
+.editFoot {
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.editFoot .btn {
+  padding: 6px 10px;
+  gap: 5px;
+}
+.editFoot .draftState {
+  color: #656d84;
+}
+#boardEmpty {
+  min-height: 295px;
+}
+#modal h2 {
+  overflow-wrap: anywhere;
+}
+@media (min-width: 1730px) {
+  #cardGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 1160px) {
+  #cardGrid {
+    gap: 12px;
+  }
+  .workHead {
+    padding: 13px 13px 0;
+    gap: 7px;
+  }
+  .workContent {
+    padding: 11px 13px;
+  }
+  .workActions {
+    padding: 8px;
+    gap: 1px;
+  }
+  .workActions button {
+    padding: 5px;
+  }
+  .workActions .replyToggle {
+    padding: 5px 8px;
+  }
+}
+@media (min-width: 901px) and (max-width: 1010px), (max-width: 765px) {
+  #cardGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 690px) {
+  .boardTools .search {
+    width: 100%;
+  }
+  .boardTools input {
+    flex: 1;
+  }
+  .boardTools {
+    margin-bottom: 12px;
+    gap: 9px;
+  }
+  .workHead time {
+    font-size: 11px;
+  }
+  .workHead h2 {
+    font-size: 15px;
+  }
+  .workHead .pill {
+    font-size: 11px;
+    padding: 4px 7px;
+  }
+  .workActions {
+    flex-wrap: wrap;
+  }
+  .workActions button {
+    font-size: 12px;
+  }
+  #boardTabs {
+    gap: 2px;
+  }
+  #boardTabs button {
+    font-size: 12px;
+    padding: 5px 6px;
+    gap: 4px;
+  }
+  .editFoot .draftState {
+    font-size: 11px;
+  }
+  .readerHead {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 405px) {
+  .head {
+    gap: 5px;
+  }
+  .head .btn {
+    gap: 4px;
+  }
+  .head .btn svg {
+    display: none;
+  }
+  .workHead {
+    flex-wrap: wrap;
+  }
+  .workHead h2 {
+    max-width: calc(100% - 134px);
+  }
+}

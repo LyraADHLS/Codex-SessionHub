@@ -1,0 +1,23 @@
+name: Windows tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -X utf8 -B -m unittest discover -s tests
+      - run: node --check web/ui.js
+      - run: node --check web/notices.js
+      - run: node --check web/reader.js
+      - run: node --check web/board.js
+      - run: node --check web/references.js
+      - run: node --check web/shortcuts.js
+      - run: node --check web/input.js
+      - run: node --test tests/test_input.js tests/test_board.js tests/test_shortcuts.js

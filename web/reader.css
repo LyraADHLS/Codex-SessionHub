@@ -1,0 +1,297 @@
+/* Single-turn reader. Navigation and drafts stay outside the scrollable text. */
+.pickRow,
+.readerHead,
+.turnNav,
+.entryMeta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pickRow {
+  border-bottom: 1px solid var(--line);
+}
+.pickRow:last-child {
+  border: 0;
+}
+.pickRow .item {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+}
+#reader {
+  width: min(740px, 95vw);
+  max-width: 95vw;
+  max-height: 94vh;
+  overflow: hidden;
+}
+.readerPane {
+  display: flex;
+  flex-direction: column;
+  max-height: 92vh;
+  min-height: 0;
+}
+.readerHead {
+  padding: 17px 21px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+  gap: 12px;
+}
+.readerHead .grow {
+  min-width: 0;
+}
+.readerHead .tile {
+  height: 38px;
+  width: 38px;
+  border-radius: 12px;
+}
+.readerHead h2 {
+  font-size: 17px;
+}
+#readerNative {
+  color: #586781;
+  font-size: 13px;
+}
+#readerClose {
+  flex: none;
+}
+#readerNote {
+  padding: 8px 24px;
+  color: #6149b4;
+  background: #f3f1ff;
+  font-size: 13px;
+  flex: none;
+}
+#readerScroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  background: #f8f9fc;
+  outline: none;
+  scroll-padding-block: 16px;
+  scrollbar-width: thin;
+}
+.turnNav {
+  padding: 10px 21px 4px;
+  gap: 8px;
+  position: sticky;
+  top: 0;
+  background: #f8f9fc;
+  z-index: 1;
+  flex-wrap: wrap;
+}
+.turnNav button {
+  font-size: 12px;
+  padding: 4px 7px;
+}
+#readerEarlier {
+  color: #53617a;
+}
+#readerMeta {
+  display: block;
+  color: var(--slate);
+  font-size: 12px;
+  padding: 4px 0;
+}
+#readerMeta:empty {
+  display: none;
+}
+#readerLatest,
+#readerRefresh {
+  margin-left: auto;
+}
+#readerMessages {
+  min-height: 145px;
+  padding: 5px 27px 23px;
+}
+.entry {
+  margin: 0 0 18px;
+  max-width: 96%;
+  scroll-margin-top: 37px;
+}
+.entry:last-child {
+  margin: 0;
+}
+.entryMeta {
+  gap: 8px;
+  line-height: 23px;
+  font-size: 11px;
+  color: #7d879c;
+  margin-bottom: 4px;
+}
+.entryMeta b {
+  font-size: 13px;
+  color: #515d75;
+}
+.entryBody {
+  white-space: pre-wrap;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+  padding: 11px 16px;
+  background: white;
+  border: 1px solid #e8ebf3;
+  border-radius: 4px 15px 15px 15px;
+  font-size: 14px;
+  max-width: 100%;
+  width: fit-content;
+  user-select: text;
+}
+.entry.user {
+  margin-left: auto;
+}
+.entry.user .entryMeta {
+  justify-content: flex-end;
+}
+.entry.user .entryMeta b {
+  color: #5a48c9;
+}
+.entry.user .entryBody {
+  background: #eceaff;
+  color: #302965;
+  border-color: #e8e5fd;
+  margin-left: auto;
+  border-radius: 15px 4px 15px 15px;
+}
+.progressGroup {
+  margin: 0 0 12px;
+}
+.progressGroup summary {
+  cursor: pointer;
+  color: #65708b;
+  font-size: 12px;
+  line-height: 24px;
+  user-select: none;
+  width: fit-content;
+}
+.progressGroup summary:hover {
+  color: var(--violet);
+}
+.progressGroup[open] summary {
+  margin-bottom: 10px;
+}
+.progressGroup .entry {
+  margin-bottom: 12px;
+}
+.progressGroup .entryBody {
+  font-size: 13px;
+  color: #56637e;
+  background: none;
+  border: none;
+  border-left: 2px solid #dce0ed;
+  border-radius: 0;
+  padding: 0 12px;
+}
+.progressGroup .entryMeta b {
+  font-size: 12px;
+}
+#readerCompose {
+  border-top: 1px solid var(--line);
+  padding: 15px 22px 17px;
+  flex: none;
+}
+#readerCompose .cardEditor {
+  padding: 0;
+}
+#readerCompose .draft {
+  margin: 0 0 10px;
+}
+#readerCompose .draft textarea {
+  height: 75px;
+  min-height: 52px;
+  max-height: 24vh;
+  resize: vertical;
+}
+#readerCompose .sendDraft {
+  padding: 7px 13px;
+}
+#readerCompose .editFoot {
+  gap: 6px;
+}
+#readerCompose .draftState:empty {
+  display: none;
+}
+#readerCompose[inert] {
+  opacity: 0.65;
+}
+@media (max-width: 615px) {
+  .readerHead {
+    padding: 12px;
+    gap: 8px;
+  }
+  .readerHead h2 {
+    font-size: 15px;
+  }
+  #readerNative {
+    font-size: 12px;
+    padding-inline: 4px;
+  }
+  .readerHead .tile {
+    height: 31px;
+    width: 31px;
+  }
+  .turnNav {
+    padding: 7px 10px 3px;
+    gap: 4px;
+  }
+  #readerMessages {
+    padding: 3px 15px 17px;
+  }
+  #readerNote {
+    padding: 6px 14px;
+    font-size: 12px;
+  }
+  .entry {
+    max-width: 100%;
+    margin-bottom: 13px;
+  }
+  .entryBody {
+    font-size: 13px;
+    padding: 9px 13px;
+  }
+  #readerCompose {
+    padding: 11px 13px 12px;
+  }
+  #readerCompose .draft textarea {
+    height: 64px;
+  }
+  #readerCompose .sendDraft {
+    padding: 6px 10px;
+  }
+  #readerCompose .editFoot {
+    gap: 3px;
+  }
+}
+@media (max-width: 380px) {
+  #readerTile {
+    display: none;
+  }
+  #readerCompose .sendDraft svg {
+    display: none;
+  }
+}
+@media (max-height: 490px) {
+  .readerHead {
+    padding: 7px 12px;
+  }
+  #readerCompose {
+    padding: 8px 12px;
+  }
+  #readerCompose .draft {
+    margin-bottom: 5px;
+  }
+  #readerCompose .draft textarea {
+    height: 53px;
+    min-height: 45px;
+  }
+  .readerPane {
+    max-height: 94vh;
+  }
+}
+@media (max-height: 325px) {
+  .readerPane {
+    overflow: auto;
+  }
+  #readerScroll {
+    min-height: 100px;
+  }
+}
