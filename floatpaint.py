@@ -209,7 +209,7 @@ def _alert(c, art, layout, hover, alert, queued):
         c.logo(14, 18, 34)
     c.text(note.title, 61, 7, w - 102, 22, 14, ICE, True)
     _icon(c, "collapse", "×", w - 34, hover)
-    detail = " ".join(note.text.split())[:140] if prefs["preview"] else note.kind
+    detail = note.excerpt[:140] if prefs["preview"] else note.kind
     if not detail:
         detail = "新消息"
     if queued and prefs["preview"]:

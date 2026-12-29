@@ -194,5 +194,5 @@ const SessionHubRefs = (() => {
     }
     parent.replaceChildren(content);
   }
-  return { init, render, list, close, native, model, describe };
+  return { init, render, list, close, native, model, describe, linkNode: node };
 })();

@@ -3,12 +3,34 @@ import ctypes as C
 from ctypes import wintypes as W
 from functools import lru_cache
 
-from floatpaint import ICE, bind, color
+from floatpaint import bind, color
 import nativeinput
 
 
 CONTROL_ID = 0x51
-LEADING = 1.48
+LEADING = 1.57
+_BOLD, _SIZE, _FACE, _BACKGROUND = 1, 0x80000000, 0x20000000, 0x04000000
+# Ink, relative point size, bold, fixed-width face, optional background.
+_BODY = (0xE0E7F3, 1., False, False, None)
+_STYLES = {
+    "assistant": (0x76DEEE, .86, True, False, None),
+    "user": (0xBAAFFE, .85, True, False, None),
+    "progress": (0x8FAACA, .83, True, False, None),
+    "notice": (0x82DBBB, .85, True, False, None),
+    "plain": (0xCFD9EE, .97, False, False, None),
+    "update": (0xB5C6E0, .94, False, False, None),
+    "title": (0xF6F8FF, 1.18, True, False, None),
+    "heading": (0xF0F4FF, 1.06, True, False, None),
+    "strong": (0xF6F8FF, 1., True, False, None),
+    "marker": (0x79D7F3, .95, True, False, None),
+    "code": (0xB7E7D9, .96, False, True, 0x1D3245),
+    "language": (0x8FD7C6, .85, True, True, None),
+    "pre": (0xCBE6E2, .94, False, True, 0x16263A),
+    "quote": (0xB8C6DF, .96, False, False, None),
+    "rule": (0x3D5270, .92, False, False, None),
+    "headrow": (0xAEC4E7, .93, True, False, None),
+    "separator": (0x6982A2, .95, False, False, None),
+}
 _EN_LINK = 0x70B
 _COLOR, _UNDERLINE, _LINK = 0x40000000, 4, 32
 _MOVE, _DOWN, _UP, _LEAVE = 0x200, 0x201, 0x202, 0x2A3
@@ -33,10 +55,19 @@ class _Format(C.Structure):
                 ("charset", C.c_ubyte), ("pitch", C.c_ubyte), ("name", W.WCHAR * 32)]
 
 
+class _Format2(_Format):
+    _fields_ = [("weight", W.WORD), ("spacing", C.c_short), ("background", W.COLORREF),
+                ("locale", W.DWORD), ("reserved", W.DWORD), ("style", C.c_short),
+                ("kerning", W.WORD), ("flags", W.BYTE * 4)]
+
+
 class _Paragraph(C.Structure):
-    # PARAFORMAT2. Only the line spacing (in twips) is overridden.
-    _fields_ = [("size", W.UINT), ("mask", W.DWORD), ("indent_tabs_spacing", W.BYTE * 156),
-                ("line", W.LONG), ("style", C.c_short), ("rule", C.c_ubyte),
+    # PARAFORMAT2. Lengths are twips, independently of display scaling.
+    _fields_ = [("size", W.UINT), ("mask", W.DWORD), ("numbering", W.WORD), ("flags", W.WORD),
+                ("left", W.LONG), ("right", W.LONG), ("hanging", W.LONG),
+                ("alignment", W.WORD), ("count", C.c_short), ("tabs", W.LONG * 32),
+                ("before", W.LONG), ("after", W.LONG), ("line", W.LONG),
+                ("style", C.c_short), ("rule", C.c_ubyte),
                 ("level", C.c_ubyte), ("shading_borders", W.WORD * 8)]
 
 
@@ -61,6 +92,7 @@ class Reader:
     def __init__(self, card, style, paper):
         self.card = card
         self.refs = {}
+        self.styles = None
         self.preview = ""
         self.pressed = self.released = None
         self.hwnd = None
@@ -95,6 +127,7 @@ class Reader:
         # Drop targets immediately on fold or account change, even if Python
         # has not collected the subclass callback yet.
         self.refs.clear()
+        self.styles = None
         self.preview = ""
         self.pressed = self.released = self.proc = self.card = None
 
@@ -118,32 +151,57 @@ class Reader:
             if delta:
                 self.send(0xB6, 0, delta)  # EM_LINESCROLL
 
-    def format(self, start, end, link=False):
+    def select(self, start, end):
         span = _Range(start, end)
-        effect = (_LINK | _UNDERLINE) if link else 0
-        fmt = _Format(size=C.sizeof(_Format), mask=_COLOR | _LINK | _UNDERLINE,
-                      effects=effect, color=color(0x69C7FF if link else ICE))
-        self.send(0x400 + 55, 0, C.addressof(span))          # EM_EXSETSEL
-        return self.send(0x400 + 68, 1, C.addressof(fmt))    # EM_SETCHARFORMAT
+        self.send(0x400 + 55, 0, C.addressof(span))  # EM_EXSETSEL
 
-    def display(self, text, refs):
-        self.preview, self.refs = "", {}
+    def format(self, start, end, style=""):
+        self.select(start, end)
+        if style == "link":
+            # Link identity comes exclusively from signed reference spans.
+            fmt = _Format(size=C.sizeof(_Format), mask=_COLOR | _LINK | _UNDERLINE,
+                          effects=_LINK | _UNDERLINE, color=color(0x6BCFFF))
+        else:
+            ink, scale, bold, mono, paper = _STYLES.get(style, _BODY)
+            fmt = _Format2(size=C.sizeof(_Format2),
+                           mask=_COLOR | _LINK | _UNDERLINE | _BOLD | _SIZE | _FACE | _BACKGROUND,
+                           effects=(_BOLD if bold else 0) | (_BACKGROUND if paper is None else 0),
+                           color=color(ink), height=round(self.em * scale), background=color(paper or 0),
+                           name="Consolas" if mono else "Microsoft YaHei UI")
+        return self.send(0x400 + 68, 1, C.addressof(fmt))  # EM_SETCHARFORMAT
+
+    def paragraph(self, start, gap=0, left=0, hanging=0, tabs=(), kind="", end=None):
+        self.select(start, (start if end is None else end) if kind else -1)
+        leading = LEADING + (.18 if kind == "title" else 0)
+        para = _Paragraph(size=C.sizeof(_Paragraph), mask=0x100 | 0x40 | 0x80 | 1 | 4 | 16,
+                          before=round(gap * self.em / 15), left=round(left * self.em),
+                          hanging=round(hanging * self.em), line=round(self.em * leading),
+                          rule=4, count=len(tabs))
+        for k, tab in enumerate(tabs):
+            para.tabs[k] = round(tab * self.em)
+        self.send(0x400 + 71, 0, C.addressof(para))  # EM_SETPARAFORMAT
+
+    def display(self, text, refs, styles=None):
+        self.preview, self.refs, self.styles = "", {}, styles
         self.pressed = self.released = None
         self.send(0x0B, 0)  # WM_SETREDRAW
         try:
             if not self.card.u.SetWindowTextW(self.hwnd, text):
                 raise OSError("无法显示消息")
             if self.rich:
-                self.format(0, -1)
                 font = _Format(size=C.sizeof(_Format))
                 self.send(0x400 + 58, 0, C.addressof(font))  # EM_GETCHARFORMAT
-                if font.height > 0:
-                    para = _Paragraph(size=C.sizeof(_Paragraph), mask=0x100,
-                                      line=round(font.height * LEADING), rule=4)
-                    self.send(0x400 + 71, 0, C.addressof(para))  # EM_SETPARAFORMAT
+                self.em = font.height if font.height > 0 else 225
+                self.format(0, -1)
+                self.paragraph(0)
+                runs, paragraphs = styles or ((), ())
+                for paragraph in paragraphs:
+                    self.paragraph(*paragraph)
+                for run in runs:
+                    self.format(*run)
                 for ref in refs:
                     span = (ref["start"], ref["end"])
-                    if self.format(*span, link=True):
+                    if self.format(*span, "link"):
                         self.refs[span] = ref
             self.send(0xB1, -1, -1)
             self.send(0x115, 7)  # WM_VSCROLL, SB_BOTTOM

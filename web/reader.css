@@ -124,17 +124,109 @@
 }
 .entryBody {
   white-space: pre-wrap;
-  line-height: 1.8;
+  line-height: 1.72;
   overflow-wrap: anywhere;
   tab-size: 4;
-  padding: 11px 16px;
+  padding: 12px 17px;
+  color: #28344a;
   background: white;
   border: 1px solid #e8ebf3;
   border-radius: 4px 15px 15px 15px;
-  font-size: 14px;
+  font-size: 15px;
   max-width: 100%;
   width: fit-content;
   user-select: text;
+}
+.entryBody > * {
+  margin: 0;
+}
+.entryBody > .read-gap:not(:first-child) {
+  margin-top: 0.65em;
+}
+.entryBody strong,
+.read-title,
+.read-heading {
+  color: #17213a;
+  font-weight: 700;
+}
+.read-title,
+.read-heading {
+  font-size: 1.08em;
+  line-height: 1.5;
+  margin-bottom: 0.24em;
+}
+.read-title {
+  font-size: 1.22em;
+}
+.read-list {
+  display: grid;
+  grid-template-columns: minmax(1.3em, max-content) minmax(0, 1fr);
+  margin-top: 0.14em;
+}
+.read-marker {
+  padding-right: 0.4em;
+  font-weight: 600;
+  color: #5368ba;
+}
+.read-depth-1 { margin-left: 1.3em; }
+.read-depth-2 { margin-left: 2.6em; }
+.read-depth-3 { margin-left: 3.9em; }
+.read-quote {
+  border-left: 3px solid #c6d3ed;
+  padding-left: 0.8em;
+  color: #53627a;
+}
+.read-rule {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin-bottom: 0.65em;
+}
+.entryBody code,
+.read-pre,
+.read-language {
+  font: 0.93em/1.6 Consolas, "Microsoft YaHei UI", monospace;
+  color: #166062;
+  background: #eff5f7;
+  border-radius: 5px;
+  padding: 0.12em 0.3em;
+}
+.read-pre,
+.read-language {
+  white-space: pre-wrap;
+  padding: 0.75em 1em;
+}
+.read-language {
+  padding-block: 0.45em;
+  color: #526377;
+  background: #e6edf1;
+  border-radius: 6px 6px 0 0;
+}
+.read-language + .read-pre {
+  border-radius: 0 0 6px 6px;
+}
+.read-table {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.read-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95em;
+}
+.read-table :is(th, td) {
+  min-width: 4.8em;
+  text-align: left;
+  vertical-align: top;
+  padding: 0.38em 0.7em;
+  border-bottom: 1px solid var(--line);
+}
+.read-table th {
+  color: #405275;
+  background: #f3f6fb;
+}
+.entryBody .textRef + .textRef {
+  margin-inline-start: 0.3em;
 }
 .entry.user {
   margin-left: auto;
@@ -245,7 +337,7 @@
     margin-bottom: 13px;
   }
   .entryBody {
-    font-size: 13px;
+    font-size: 14px;
     padding: 9px 13px;
   }
   #readerCompose {

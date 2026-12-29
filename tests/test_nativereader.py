@@ -12,6 +12,7 @@ import nativereader
 import popups
 import references
 import tray
+import typography
 
 
 @unittest.skipUnless(sys.platform == "win32", "Native control needs Windows")
@@ -93,6 +94,36 @@ class ReaderTests(unittest.TestCase):
         self.display("普通文本")
         self.assertFalse(doc.refs)
         self.assertFalse(doc.preview)
+
+    def test_styled_native_reflow_preserves_links_and_resets_ink(self):
+        self.display("旧消息")
+        doc = self.reader
+        marks = []
+        text, refs, _ = references.orb_text([
+            ("你\n🧭 检查", False),
+            ("Codex\n## 检查完毕\n- **重点** [文件](./说明.pdf)\n"
+             "- **[网页](https://example.org/)**[附件](./test.md)", False)
+        ], "D:/sample", sections=marks)
+        text, refs, styles = typography.orb(text, refs, marks)
+        for width in (620, 285, 520):
+            self.u.MoveWindow(doc.hwnd, 0, 0, width, 280, True)
+            doc.display(popups.windows_text(text), refs, styles)
+            self.assertEqual(len(doc.refs), 3)
+            for ref in refs:
+                point = self.at(ref)
+                doc.send(0x200, 0, point)
+                self.assertEqual(doc.preview, ref["target"])
+                doc.send(0x201, 1, point)
+                doc.send(0x202, 0, point)
+                self.card.open_ref.assert_called_once_with(ref)
+                self.card.open_ref.reset_mock()
+        self.display("新消息")
+        self.assertFalse(doc.refs or doc.styles)
+        doc.select(0, 1)
+        fmt = nativereader._Format2(size=C.sizeof(nativereader._Format2))
+        doc.send(0x400 + 58, 1, C.addressof(fmt))
+        self.assertFalse(fmt.effects & (nativereader._LINK | nativereader._BOLD))
+        self.assertEqual(fmt.height, doc.em)
 
     def test_rich_control_unavailable_still_allows_plain_reading(self):
         with patch.object(nativereader, "library", side_effect=OSError):

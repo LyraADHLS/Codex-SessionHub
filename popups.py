@@ -12,6 +12,7 @@ import thumbnails
 from floatpaint import AQUA, FAINT, ICE, MINT, NIGHT, LILAC, bind, color, graphics
 from switcher import resize_edge
 import tray
+import typography
 
 PAPER, FIELD = 0x111B2E, 0x19253C
 GUIDE = "Enter 发送   ·   Shift + Enter 换行"
@@ -150,7 +151,9 @@ class Conversation:
             self.hint = "正在发送…"
             self.set_text("正在等待入队结果…")
         elif note.demo:
-            self.set_text("你\n请比较两版封面。\n\nCodex\n" + note.text)
+            intro = "你\n请比较两版封面。\n\n"
+            self.set_text(*typography.orb(intro + "Codex\n" + note.text, [],
+                                          [(0, True), (typography.units(intro), True)]))
             self.u.SendMessageW(self.editor, 0xCF, 1, 0)
             self.hint = "这是模拟消息，不会发送。"
         else:
@@ -213,7 +216,8 @@ class Conversation:
             self.edit_line = self.line_height()
         self.resize_reader()
         if new_font and font and self.content:
-            self.document.display(windows_text(self.content), tuple(self.document.refs.values()))
+            self.document.display(windows_text(self.content), tuple(self.document.refs.values()),
+                                  self.document.styles)
         u.MoveWindow(self.editor, *(round(v * self.scale) for v in self.boxes.editor), True)
         self.update_editor_scroll()
         if first:
@@ -258,9 +262,9 @@ class Conversation:
         box = self.boxes.reader
         self.u.MoveWindow(self.reader, *(round(v * self.scale) for v in box), True)
 
-    def set_text(self, text, refs=()):
+    def set_text(self, text, refs=(), styles=None):
         self.content = text
-        self.document.display(windows_text(text), refs)
+        self.document.display(windows_text(text), refs, styles)
 
     def open_ref(self, ref):
         if self.note and not self.note.demo and self.view and not self.opening:
@@ -342,8 +346,13 @@ class Conversation:
                 body = self.body().strip()
                 if self.images:
                     body += (" " if body else "") + f"[{len(self.images)} 张图片]"
-                self.set_text(self.content + "\n\n你 · 已入队\n" + body,
-                              tuple(self.document.refs.values()))
+                label = "你 · 已入队"
+                start = typography.units(self.content) + 1
+                runs, paragraphs = self.document.styles or ([], [])
+                styles = (runs + [(start, start + typography.units(label), "user")],
+                          paragraphs + [(start, 14, 0, 0, (), "user")])
+                self.set_text(self.content + "\n" + label + "\n" + body,
+                              tuple(self.document.refs.values()), styles)
                 self.u.SetWindowTextW(self.editor, "")
                 self.update_editor_scroll()
                 dispose(self.images)
@@ -369,7 +378,7 @@ class Conversation:
             else:
                 self.title = result["title"]
                 self.model = result.get("model") or self.model
-                self.set_text(result["content"], result.get("refs", ()))
+                self.set_text(result["content"], result.get("refs", ()), result.get("styles"))
                 self.view = result
                 self.hint = self.results.pop(note.tid, GUIDE)
                 if result.get("refs") and not self.document.rich:

@@ -183,7 +183,7 @@ def after_preview(text, cwd, limit):
     return list(itertools.islice((ref for ref in refs if ref["end"] > boundary), 12))
 
 
-def orb_text(parts, cwd, limit=24000):
+def orb_text(parts, cwd, limit=24000, *, sections=None):
     """Return plain labels and matching RichEdit ranges for the visible tail only.
 
     Offsets here and in references() count UTF-16 units. RichEdit stores one
@@ -210,6 +210,8 @@ def orb_text(parts, cwd, limit=24000):
             continue
         start = max(0, skip)
         skip = 0
+        if sections is not None:
+            sections.append((len(out) // 2, start == 0))
         raw = part[start:].encode("utf-16-le", "surrogatepass")
         pos = 0
         for ref in references(part, cwd, clipped=cut, visible_start=start):

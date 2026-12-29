@@ -1,12 +1,14 @@
 """Per-account, memory-only notifications for human-visible Codex messages."""
 from collections import deque
 from dataclasses import dataclass
+from functools import cached_property
 from copy import copy
 import sqlite3
 import time
 import uuid
 
 import history
+import typography
 from messages import STARTS, ENDS, STOPPED, child_event, identifier, terminal_status, visible
 
 DEFAULTS = dict(enabled=True, mode="B", seconds=6, corner="br", preview=False)
@@ -58,9 +60,13 @@ class Notice:
     at: int
     demo: bool = False
 
+    @cached_property
+    def excerpt(self):
+        return clip(typography.excerpt(self.text), 160)
+
     def summary(self, preview):
         return dict(key=self.key, title=self.title, model=self.model, kind=self.kind,
-                    text=clip(self.text, 160) if preview else "", at=self.at, tid=self.tid)
+                    text=self.excerpt if preview else "", at=self.at, tid=self.tid)
 
 
 def make(owner, row, kind, text):

@@ -127,7 +127,7 @@ def get_account(timeout=40, followup=None, *, active=None):
         _write(proc, {
             "id": 1, "method": "initialize",
             "params": {
-                "clientInfo": {"name": "codex-sessionhub", "version": "1.16.0"},
+                "clientInfo": {"name": "codex-sessionhub", "version": "1.17.0"},
                 "capabilities": {"experimentalApi": True},
             },
         })

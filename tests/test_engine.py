@@ -381,6 +381,31 @@ class EngineTests(unittest.TestCase):
         self.rpc.assert_not_called()
         self.assertNotIn("蓝图", "".join(p.read_text(encoding="utf8") for p in self.folder.glob("*.json")))
 
+    def test_round_styles_are_read_only_and_share_authorized_link_targets(self):
+        owner, tid = self.user["id"], self.one
+        self.rows[tid].update(log_end=220, cwd="D:/sample")
+        self.e.scan()
+        self.e.rows[tid]["completed"] = 2
+        body = "## 结果\n- 📄 **看[示例](./sample.md)**"
+        snap = dict(through=220, messages=[dict(role="user", text="**原样**"),
+                                          dict(role="progress", text="**检查**"),
+                                          dict(role="assistant", text=body)])
+        note = notices.make(owner, self.rows[tid], "最近一轮", "")
+        with patch.object(engine.rounds, "read_turn",
+                          side_effect=lambda *args: json.loads(json.dumps(snap))):
+            board = self.e.transcript(dict(owner=owner, tid=tid))["messages"]
+            view = self.e.quick_view(note)
+        self.assertNotIn("blocks", board[0])
+        self.assertEqual(board[1]["blocks"][0][0], "heading")
+        self.assertEqual(board[2]["blocks"][0][0], "title")
+        self.assertEqual(board[2]["text"], body)
+        self.assertIn("**原样**", view["content"])
+        self.assertIn("•\t📄 看示例", view["content"])
+        self.assertTrue(view["styles"][0])
+        self.assertEqual(view["refs"][0]["ticket"], board[2]["refs"][0]["ticket"])
+        self.assertEqual(self.e.rows[tid]["completed"], 2)
+        self.assertFalse(self.sent)
+
     def test_orb_rejects_stale_targets_swaps_other_threads_and_account_changes(self):
         row = self.rows[self.one]
         row.update(preview="[文档](/D:/demo.pdf) [网页](https://example.org)")

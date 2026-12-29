@@ -19,6 +19,7 @@ import references
 import rounds
 import switcher
 import threads
+import typography
 
 
 SIGNAL_INTERVAL = 2.0
@@ -377,6 +378,10 @@ class Engine:
                     refs = links.collect(item["text"], source, owner)
                     if refs:
                         item["refs"] = refs
+                    if item.get("role") in ("assistant", "progress"):
+                        blocks = typography.board(item["text"], refs)
+                        if blocks:
+                            item["blocks"] = blocks
             with self.lock:
                 permitted()
                 if tid in self.rows and "through" in result:
@@ -457,11 +462,13 @@ class Engine:
             parts.insert(0, ("提醒 · " + note.kind + "\n" + note.text, note.text.endswith("…")))
         if not parts:
             parts.append(("暂无公开回复，可以在下方输入消息。", False))
-        text, refs, _ = references.orb_text(parts, current.get("cwd", ""))
+        sections = []
+        text, refs, _ = references.orb_text(parts, current.get("cwd", ""), sections=sections)
+        text, refs, styles = typography.orb(text, refs, sections)
         with self.lock:
             permitted()
             self.links.authorize(refs, current, owner, native=True)
-            return dict(content=text, refs=refs, title=current["title"], model=current.get("model", ""),
+            return dict(content=text, refs=refs, styles=styles, title=current["title"], model=current.get("model", ""),
                         expected=context_key(current), rev=self.revision)
 
     def quick_follow(self, note, ref):

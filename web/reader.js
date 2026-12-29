@@ -73,6 +73,50 @@ window.SessionHubReader = (() => {
       hour12: false,
     });
   }
+  // Use the same validated references and plain text nodes as the compact view.
+  function richText(body, { blocks, refs = [] }) {
+    function fill(parent, runs) {
+      for (const [style, value] of runs) {
+        if (style === "link") {
+          if (Number.isInteger(value) && refs[value])
+            parent.append(SessionHubRefs.linkNode(refs[value], view.id));
+        } else if (style === "strong" || style === "code") {
+          parent.append(node(style, "", value));
+        } else parent.append(document.createTextNode(value));
+      }
+    }
+    const tags = { title: "h3", heading: "h4", rule: "hr", quote: "blockquote", pre: "pre" };
+    let code = null;
+    for (const [kind, gap, runs] of blocks) {
+      if (kind === "pre" && code && !gap) {
+        code.append("\n");
+        fill(code, runs);
+        continue;
+      }
+      const line = node(tags[kind] || "div", "read-" + kind);
+      if (gap >= 5) line.classList.add("read-gap");
+      code = kind === "pre" ? line : null;
+      if (kind === "list") {
+        const marker = runs[0][1], text = node("div", "");
+        const depth = (marker.length - marker.trimStart().length) / 2;
+        line.classList.add("read-depth-" + depth);
+        line.append(node("span", "read-marker", marker.trim()), text);
+        fill(text, runs.slice(1));
+      } else if (kind === "table") {
+        const table = node("table", ""), head = table.createTHead(), rows = table.createTBody();
+        runs.forEach((row, index) => {
+          const tr = (index ? rows : head).insertRow();
+          for (const cell of row) {
+            const td = node(index ? "td" : "th", "");
+            fill(td, cell);
+            tr.append(td);
+          }
+        });
+        line.append(table);
+      } else if (kind !== "rule") fill(line, runs);
+      body.append(line);
+    }
+  }
   function message(m) {
     const card = node("article", "entry " + m.role),
       meta = node("div", "entryMeta");
@@ -81,7 +125,8 @@ window.SessionHubReader = (() => {
       node("time", "", timeLabel(m.at)),
     );
     const body = node("div", "entryBody");
-    SessionHubRefs.render(body, m.text, m.refs, view.id);
+    if (m.blocks?.length) richText(body, m);
+    else SessionHubRefs.render(body, m.text, m.refs, view.id);
     card.append(meta, body);
     return card;
   }
