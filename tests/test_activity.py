@@ -23,6 +23,13 @@ def result(key, accepted=True):
     return record("function_call_output", call_id=key, output=json.dumps({"accepted": accepted}))
 
 
+def question_item(key):
+    return record("item_completed", turn_id="main", item=dict(
+        type="AgentMessage", id=key, delivery="async", phase="final_answer",
+        questions=[{"title": "private question", "options": ["one", "two"]}],
+        content=[dict(type="Text", text="private question")]))
+
+
 def reply(key):
     data = [dict(questionItemId=json.dumps([activity.ASYNC, key, 0]), answer="private")]
     text = "<send_user_message_question_reply>\n" + json.dumps(data) + "\n</send_user_message_question_reply>"
@@ -95,6 +102,83 @@ class ActivityTests(unittest.TestCase):
         self.assertFalse(self.inbox.recent)
         self.assertFalse(self.shown())
         self.fullscreen.assert_not_called()
+
+    def test_public_question_is_enough_and_call_item_ack_deduplicate_across_scans(self):
+        self.append(call("q"))
+        self.append(question_item("q"))
+        self.assertEqual([n.kind for n, _, _ in self.shown()], [activity.QUESTION])
+        self.append(result("q"))
+        self.append(question_item("q"))
+        self.assertEqual(len(self.shown()), 1)
+        self.assertNotIn("private", repr(self.shown()))
+        self.append(reply("q"))
+        self.assertFalse(self.inbox.recent)
+        self.append(question_item("q"))
+        self.assertFalse(self.inbox.recent)
+        self.append(question_item("next"))
+        self.assertEqual(len(self.shown()), 2)
+        self.append(reply("next"), question_item("third"))
+        self.assertEqual(len(self.shown()), 3)
+        self.assertEqual(len(self.inbox.recent), 1)
+        self.assertEqual(self.inbox.recent[0].key, self.shown()[-1][0].key)
+        self.append(reply("third"))
+        self.assertFalse(self.inbox.recent)
+
+    def test_ignore_unstructured_child_and_immediately_settled_cards(self):
+        for field, bad in (("delivery", "other"), ("id", ""), ("questions", []),
+                           ("questions", [{"title":""}]), ("questions", ["example"])):
+            item = question_item("ignored")
+            item["item"][field] = bad
+            self.append(item)
+        self.append(dict(question_item("child"), turn_id="sub", root_turn_id="main"))
+        self.append(call("q"), question_item("q"), result("q"), reply("q"))
+        self.assertFalse(self.shown())
+        self.assertFalse(self.inbox.recent)
+
+    def test_read_is_not_an_answer_but_a_response_retracts_the_live_card(self):
+        self.config["mode"] = "A"
+        seen = receipts.Boundary(None, "main")
+        self.append(record("agent_message", message="working", phase="commentary"),
+                    question_item("q"), boundary=seen)
+        self.assertEqual([n.kind for n, _, _ in self.shown()], [activity.QUESTION])
+        self.inbox.reconcile(self.row, seen)
+        self.assertEqual(self.row["activity"], activity.QUESTION)
+        self.assertEqual((self.row["completed"], self.row["signals"]), (0, 0))
+        self.append(reply("q"), boundary=seen)
+        self.assertFalse(self.row["activity"])
+        self.assertFalse(self.inbox.recent)
+        self.append(record("task_complete", turn_id="main"), boundary=seen)
+        self.assertEqual((self.row["completed"], self.row["signals"]), (1, 0))
+        self.assertEqual(len(self.shown()), 1)
+
+    def test_typed_reply_only_retires_a_single_question_not_an_approval(self):
+        user = record("item_completed", turn_id="main", item=dict(
+            type="UserMessage", client_id="client", content=[dict(type="text", text="direct reply")]))
+        self.append(question_item("q"))
+        self.append(dict(user, item=dict(user["item"], client_id=None)))
+        self.assertEqual(self.row["activity"], activity.QUESTION)
+        self.append(user)
+        self.assertFalse(self.inbox.recent)
+        self.append(record("request_permissions", turn_id="main", call_id="p"))
+        self.append(user, reply("p"))
+        self.assertEqual(self.row["activity"], activity.PERMISSION)
+        self.append(result("p", False))
+        self.assertFalse(self.row["activity"])
+        self.append(question_item("a"), question_item("b"), user)
+        self.assertEqual(self.row["activity"], activity.QUESTION)
+        self.append(reply("a"), reply("b"))
+        self.assertFalse(self.row["activity"])
+
+    def test_long_lived_request_can_still_be_opened_after_progress_overflow(self):
+        self.config["mode"] = "A"
+        self.append(question_item("q"))
+        note = self.inbox.recent[0]
+        for i in range(notices.LIMIT + 5):
+            self.append(record("agent_message", message=str(i), phase="commentary"))
+        self.assertEqual(len(self.inbox.recent), notices.LIMIT)
+        self.assertIs(self.inbox.find(note.key), note)
+        self.append(reply("q"))
+        self.assertIsNone(self.inbox.find(note.key))
 
     def test_terminal_and_rollback_supersede_transient_question_and_keep_totals(self):
         self.append(call("q"), result("q"))

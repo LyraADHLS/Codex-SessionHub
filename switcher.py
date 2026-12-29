@@ -1,10 +1,13 @@
 """Small, immutable view for the always-on-top conversation switcher."""
 from dataclasses import dataclass
 
+import activity
+
 DEFAULTS = dict(enabled=True, compact=True, position=None, chatSize=None)
 WIDTH, HEADER, ROW, FOOTER = 248, 48, 44, 36
 COMPACT = (44, 44)
 MAX_ROWS = 5
+NEXT_HEIGHT = 31
 OPTIONS = (("enabled", "任务提醒"), ("progress", "实时进度提醒"),
            ("preview", "显示消息摘要"), ("sound", "播放提示音"),
            ("updates", "提问与异常"), ("quiet", "只亮灯"))
@@ -58,6 +61,7 @@ class View:
     options: tuple = ()
     chat_size: tuple = ()
     total: int = 0
+    waiting: bool = False
 
     @property
     def completed(self):
@@ -81,6 +85,7 @@ def project(identity, profile, catalog, rows, problem=""):
                cfg.get("preview", False), profile.get("sound", True),
                cfg.get("updates", True), cfg.get("quiet", "auto"))
     total = sum(int(row.get("completed", 0)) for row in rows.values())
+    waiting = any(row.get("activity") in activity.REQUESTS for row in rows.values())
     if prefs["compact"]:
         # The orb has no conversation targets. Neither sorting the catalog nor
         # publishing its names is necessary until someone opens the list.
@@ -88,7 +93,7 @@ def project(identity, profile, catalog, rows, problem=""):
         running = sum(row.get("status") == "running" for row in rows.values())
         return View(owner, True, True, tuple(prefs["position"] or ()),
                     problem=bool(problem), counts=(completed, running), options=options,
-                    chat_size=chat_size, total=total)
+                    chat_size=chat_size, total=total, waiting=waiting)
     # Dashboard order is stable while replies stream in. Untracked chats stay
     # reachable without adding them to the dashboard or inspecting their logs.
     order = [tid for tid in profile["ids"] if tid in catalog]
@@ -114,7 +119,7 @@ def project(identity, profile, catalog, rows, problem=""):
         items.append(Item(tid, name, model, combo, status, int(row.get("signals", row.get("completed", 0))),
                           row.get("context", ""), row.get("activity", "")))
     return View(owner, True, prefs["compact"], tuple(prefs["position"] or ()),
-                tuple(items), bool(problem), options=options, chat_size=chat_size, total=total)
+                tuple(items), bool(problem), options=options, chat_size=chat_size, total=total, waiting=waiting)
 
 
 def fit_chat(size, work, scale):
@@ -205,7 +210,7 @@ def anchored(work, size, position):
 class Layout:
     """Drawing and hit testing share logical pixels and one immutable page."""
 
-    def __init__(self, view, page=0, available=1024, mode=None, chat_size=()):
+    def __init__(self, view, page=0, available=1024, mode=None, chat_size=(), upcoming=None):
         self.view = view
         self.mode = mode or ("orb" if view.compact else "list")
         self.limit = max(1, min(MAX_ROWS, (available - HEADER - FOOTER) // ROW))
@@ -215,6 +220,9 @@ class Layout:
         self.items = view.items[start:start + self.limit] if self.mode == "list" else ()
         n = max(1, min(self.limit, len(view.items)))
         self.width, self.height = PAGES.get(self.mode, (WIDTH, HEADER + n * ROW + FOOTER))
+        self.upcoming = upcoming if self.mode == "alert" else None
+        if self.upcoming:
+            self.height += NEXT_HEIGHT
         if self.mode == "chat":
             self.width, self.height = chat_size or view.chat_size or CHAT_DEFAULT
 
@@ -224,6 +232,8 @@ class Layout:
         if self.mode == "orb":
             return "expand"
         if self.mode == "alert":
+            if self.upcoming and y >= PAGES["alert"][1]:
+                return "nextAlert"
             if x >= self.width - 37 and y < 41:
                 return "collapse"
             return "read"
@@ -266,4 +276,10 @@ class Layout:
                     return "next"
             return ""
         i = int((y - HEADER) // ROW)
-        return self.items[i].tid if i < len(self.items) else ""
+        if i >= len(self.items):
+            return ""
+        item = self.items[i]
+        if (item.activity in activity.REQUESTS and WIDTH - 87 <= x < WIDTH - 6
+                and (y - HEADER) % ROW < 25):
+            return "request:" + item.tid
+        return item.tid

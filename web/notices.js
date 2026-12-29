@@ -55,7 +55,7 @@ const SessionHubNotices = (() => {
         </label>
         <label class="ntHeading ntProgress" for="ntUpdates">
           <span><b>提问与异常</b>
-          <small>提问、授权请求、失败或中断时，无声提示 3 秒。仅任务完成或静音的对话除外。</small></span>
+          <small>提问和授权卡片保留到回应或收起。失败和中断提示 3 秒。均不响铃。</small></span>
           <input type="checkbox" role="switch" id="ntUpdates" aria-label="提问与异常" ${c.updates ? "checked" : ""}>
         </label>
         <div class="ntChoices">
@@ -68,7 +68,7 @@ const SessionHubNotices = (() => {
             c.quiet,
           )}</select></label>
           <small class="ntWide ntLightHint">球边短暂亮起，不弹窗、不响铃。进度只记在最近提醒。</small>
-          <label class="ntWide">停留时间<select id="ntSeconds">${options(
+          <label class="ntWide">完成和进度停留时间<select id="ntSeconds">${options(
             [
               [3, "3 秒"],
               [6, "6 秒"],

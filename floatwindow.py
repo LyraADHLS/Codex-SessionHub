@@ -197,7 +197,15 @@ class Panel:
                 self.enter("list")
                 self.warn("无法打开回复框")
         elif mode == "alert":
-            self.remaining = 3 if self.alert[0].kind in activity.UPDATES else self.alert[1]["seconds"]
+            # A question has a real end event. Keep it available without
+            # polling, blinking, or making the user race a countdown.
+            kind = self.alert[0].kind
+            if kind in activity.REQUESTS:
+                self.remaining = 0
+            elif kind in activity.UPDATES:
+                self.remaining = 3
+            else:
+                self.remaining = self.alert[1]["seconds"]
             self.resume_alert()
 
     def light(self, note):
@@ -237,6 +245,19 @@ class Panel:
         else:
             self.enter("orb")
 
+    def upcoming(self):
+        # A pinned question must not hide the next completion indefinitely.
+        if (self.mode == "alert" and self.alerts
+                and (self.alert[0].kind in activity.REQUESTS or self.alerts[0][0].kind in activity.REQUESTS)):
+            note = self.alerts[0][0]
+            return note.title, note.kind
+
+    def queue_changed(self):
+        if self.layout.upcoming != self.upcoming() and not self.dragged:
+            self._bounds(self.pin, self.page)
+        else:
+            self.redraw()
+
     def queue_alert(self, note, prefs):
         # Give each finished task its own time on screen. A burst of commentary
         # must neither replace a completion nor create a long queue while gaming.
@@ -250,9 +271,19 @@ class Panel:
             return
         if self.alerts and self.alerts[-1][0].kind == notices.PROGRESS:
             self.alerts.pop()
+        if note.kind in activity.REQUESTS and self.alert[0].kind not in activity.REQUESTS:
+            if self.hover or self.pressed:
+                # A click already underway must keep its destination.
+                self.alerts.appendleft((note, prefs))
+                self.queue_changed()
+                return
+            if self.alert[0].kind != notices.PROGRESS:
+                self.alerts.appendleft(self.alert)
+            self.show_alert(note, prefs)
+            return
         if self.alert[0].kind != notices.PROGRESS or self.hover or self.pressed or self.alerts:
             self.alerts.append((note, prefs))
-            self.redraw()
+            self.queue_changed()
         else:
             self.show_alert(note, prefs)
 
@@ -305,7 +336,7 @@ class Panel:
                     return note.kind not in activity.REQUESTS or (note.tid, note.turn_id) != value
                 if kind == "read":
                     read_tid, read_turns = value
-                    return note.tid != read_tid or note.turn_id not in read_turns
+                    return note.kind in activity.REQUESTS or note.tid != read_tid or note.turn_id not in read_turns
                 if kind == "settings" and note.kind in activity.UPDATES:
                     return notices.updates_for(value, note.tid)
                 return keep(note.tid) and not (
@@ -320,11 +351,12 @@ class Panel:
             self.alerts = deque(((n, value if kind == "settings" else cfg)
                                  for n, cfg in self.alerts if retained(n)), maxlen=notices.LIMIT)
             if self.alert:
-                self.redraw()
                 if not retained(self.alert[0]):
                     self.advance_alert()
                 elif kind == "settings":
                     self.show_alert(self.alert[0], value)
+                else:
+                    self.queue_changed()
         elif kind == "show":
             note, prefs, expand = data
             if note.owner != self.owner:
@@ -403,7 +435,7 @@ class Panel:
             self.available = int((work[3] - work[1]) / scale)
             chat = self.mode == "chat"
             desired = fit_chat(self.chat_size, work, scale) if chat else ()
-            self.layout = Layout(self.view, page, self.available, self.mode, desired)
+            self.layout = Layout(self.view, page, self.available, self.mode, desired, self.upcoming())
             size = (round(self.layout.width * scale), round(self.layout.height * scale))
             if moving or stretching:
                 origin = position
@@ -479,6 +511,13 @@ class Panel:
                 self.flash()
         else:
             page = self.layout.page if self.mode == "list" and not old.compact else self.page
+            if self.mode == "list" and old.compact and value.waiting:
+                # Reveal the first request when the user expands the orb. Do
+                # not reorder or change pages under a pointer in an open list.
+                index = next((i for i, item in enumerate(value.items)
+                              if item.activity in activity.REQUESTS), None)
+                if index is not None:
+                    page = index // self.layout.limit
             self._bounds(self.pin, page)
             if self.mode == "chat" and self.chat.note and not self.chat.note.demo:
                 previous = next((i for i in old.items if i.tid == self.chat.note.tid), None)
@@ -523,7 +562,7 @@ class Panel:
 
     def _key(self):
         if self.mode == "orb":
-            return (self.size, badge(self.view, self.notice), bool(self.view.running),
+            return (self.size, badge(self.view, self.notice), bool(self.view.running), self.view.waiting,
                     self.glow.kind if self.glow else "")
         return (self.size, self.layout, self.hover, self.notice, self.alert, len(self.alerts),
                 tuple(self.chat.drafts), tuple(self.saving))
@@ -626,6 +665,11 @@ class Panel:
         elif target in ("prev", "next"):
             self.flip(1 if target == "next" else -1)
         elif self.mode == "list":
+            if target.startswith("request:"):
+                tid = target.partition(":")[2]
+                if any(i.tid == tid and i.activity in activity.REQUESTS for i in self.layout.items):
+                    self._submit("switch", tid=tid)
+                return
             item = next((i for i in self.layout.items if i.tid == target), None)
             if item and item.status == "untracked":
                 self._submit("switch", tid=item.tid)
@@ -659,7 +703,7 @@ class Panel:
         screen = self.xy[0] + x, self.xy[1] + y
         hit = self.chat.hit if self.mode == "chat" else self.layout.hit
         target = hit(x / self.scale, y / self.scale)
-        if (self.mode == "alert" and self.alerts and target == "read"
+        if (self.mode == "alert" and self.alerts and not self.layout.upcoming and target == "read"
                 and x / self.scale >= self.layout.width - 93 and y / self.scale >= 43):
             target = "nextAlert"
         if msg == _DOWN:
@@ -674,7 +718,7 @@ class Panel:
                 self._stretch(screen)
                 self.cursor()
                 return
-            if self.pressed in ("drag", "expand"):
+            if self.pressed in ("drag", "expand") or (self.mode == "alert" and self.pressed == "read"):
                 dx, dy = x - self.start[0], y - self.start[1]
                 if self.dragged or max(abs(dx), abs(dy)) > 4 * self.scale:
                     self.stop_flash()

@@ -19,7 +19,7 @@ REPLY = re.compile(r"<send_user_message_question_reply>\s*(.*?)\s*</send_user_me
 def marker(line, tracked):
     """Reduce a bounded record to a call ID and lifecycle flag before dispatch.
 
-    Async questions are announced only after a matching positive acknowledgement.
+    A matching acknowledgement or a published question confirms an async call.
     The remaining tool traffic is not part of the visible transcript.
     """
     if (len(line) > 65536 or not line.endswith(b"\n")
@@ -85,16 +85,33 @@ def answered(text):
         return
 
 
+def published(payload):
+    """The public question item can arrive even when the tool envelope was missed."""
+    item = payload.get("item")
+    if (payload.get("type") != "item_completed" or not isinstance(item, dict)
+            or item.get("type") not in ("AgentMessage", "agent_message")
+            or item.get("delivery") != "async"):
+        return
+    questions = item.get("questions")
+    if (isinstance(questions, list) and questions
+            and all(isinstance(q, dict) and identifier(q.get("title")) for q in questions)):
+        key = identifier(item.get("id"))
+        if key and len(key) <= 256 and key.isascii():
+            return key
+
+
 class Requests:
     """One non-repeating indicator for the current main turn's open requests."""
 
     def __init__(self):
         self.pending = {}
         self.seen = deque(maxlen=128)
+        self.group = ""
 
     def staged(self):
         other = Requests()
         other.pending, other.seen = self.pending.copy(), self.seen.copy()
+        other.group = self.group
         return other
 
     @property
@@ -106,17 +123,31 @@ class Requests:
         key = identifier(payload.get("call_id")) or identifier(payload.get("id"))
         if not key or len(key) > 256 or not key.isascii():
             return
+        previous = self.label
         if kind == "_request_result":
             if self.pending.get(key) in (ASYNC, QUESTION) and payload.get("accepted") is True:
                 self.pending[key] = QUESTION
             else:
                 self.pending.pop(key, None)
-        elif (kind == ASYNC or kind in DIRECT) and key not in self.seen:
+        elif kind == "_published_question" and self.pending.get(key) == ASYNC:
+            self.pending[key] = QUESTION
+        elif (kind in (ASYNC, "_published_question") or kind in DIRECT) and key not in self.seen:
             if len(self.pending) >= 64:
                 return
             self.seen.append(key)
-            self.pending[key] = DIRECT.get(kind, ASYNC)
+            self.pending[key] = QUESTION if kind == "_published_question" else DIRECT.get(kind, ASYNC)
+        if self.label != previous:
+            self.group = key if self.label else ""
 
-    def answer(self, text):
+    def answer(self, text, *, typed=False):
+        previous = self.label
         for key in answered(text):
-            self.pending.pop(key, None)
+            if self.pending.get(key) in (ASYNC, QUESTION):
+                self.pending.pop(key, None)
+        # A plain, client-authored reply carries no question ID. Retire only
+        # a single unambiguous question indicator, never an approval request.
+        if (typed and len(self.pending) == 1 and self.label == QUESTION
+                and isinstance(text, str) and text.strip() and not text.lstrip().startswith("<")):
+            self.pending.clear()
+        if self.label != previous:
+            self.group = next((k for k, v in self.pending.items() if v == self.label), "")

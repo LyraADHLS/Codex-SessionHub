@@ -1,6 +1,6 @@
 # Codex SessionHub
 
-**用一个 Windows 悬浮球，跟进多个 Codex 长任务。** 收起时只看运行状态和待查看的完成数，展开就能看最近一轮、点开文件、回复文字或截图。
+**用一个 Windows 悬浮球，跟进多个 Codex 长任务。** 收起时能看到运行状态、提问提示和待查看的完成数，展开就能看最近一轮、点开文件、回复文字或截图。
 
 A lightweight Windows companion for Codex. Track several local sessions, skip alerts already read in Codex, and reply from a floating panel.
 
@@ -11,11 +11,13 @@ A lightweight Windows companion for Codex. Track several local sessions, skip al
   <a href="docs/orb-links.png"><img src="docs/orb-links.png" alt="悬浮框中的最近一轮对话，带可点击的蓝色文件链接和回复框" width="56%"></a>
 </p>
 
-截图使用模拟数据。当前版本为 **1.19.0**。本项目由社区独立开发，与 OpenAI 无隶属关系。
+截图使用模拟数据。当前版本为 **1.20.0**。本项目由社区独立开发，与 OpenAI 无隶属关系。
 
 ## 什么时候值得用
 
 你在打游戏，后台有三个 Persistent 任务在跑。全屏时悬浮球默认只亮灯。蓝色表示完成，琥珀色表示有提问或授权请求，玫红色表示失败或中断。灯光会自行熄灭，不抢焦点。一个任务报告十次进度，正常结束时只计一次。假设三个任务都已完成，你在 Codex 原窗口看过其中两个，悬浮球就只显示 **1**。看板的「本次完成」仍是 **3**。
+
+在普通桌面上，提问和授权卡片会静静留在悬浮球旁，直到收到回应、任务结束或你收起卡片。点 × 后，左下角的琥珀点仍会标出有提问的状态。展开列表，点琥珀色的标签就能回到对应的 Codex 对话。SessionHub 不会替你作答或授权。
 
 | 想做的事 | 操作 |
 | --- | --- |
@@ -26,7 +28,7 @@ A lightweight Windows companion for Codex. Track several local sessions, skip al
 | 发一句话或一张截图 | 点开对话，输入或按 Ctrl + V 粘贴图片。Enter 发送，Shift + Enter 换行 |
 | 直接跳回对应的 Codex 窗口 | 点「原会话」，也可以在看板按 Alt + K 绑定对话快捷键 |
 
-**悬浮球只提示本次启动后、已接入对话中仍待查看的完成任务。** 检测到 Codex 的已读标记后，对应角标、弹窗和最近提醒会自动消失。同步是单向的，SessionHub 不会改写 Codex。标记暂不可用时保留提醒。历史消息、进度、子任务、失败和中断都不加数。清零或重启不删除对话。
+**悬浮球的数字只统计本次启动后、已接入对话中仍待查看的完成任务。** 检测到 Codex 的已读标记后，对应角标、弹窗和最近提醒会自动消失。同步是单向的，SessionHub 不会改写 Codex。标记暂不可用时保留提醒。历史消息、进度、子任务、失败和中断都不加数。清零或重启不删除对话。
 
 ## 从源码运行
 

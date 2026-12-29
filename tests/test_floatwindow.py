@@ -304,13 +304,29 @@ class OrbTests(unittest.TestCase):
         p.engine.switch_thread.assert_not_called()
         p.engine.quick_send.assert_not_called()
 
-    def test_status_cards_fade_even_when_completions_use_manual_dismissal(self):
+    def test_requests_have_no_deadline_but_an_error_still_fades(self):
         p = self.panel
         cfg = notices.settings(dict(seconds=0))
         note = notices.make("demo", dict(id="a", title="A"), activity.QUESTION, "", "q")
         with patch.object(p, "_bounds"), patch.object(p, "_submit") as submit, \
                 patch.object(fw.time, "monotonic", return_value=60.) as now:
-            p.receive("show", (note, cfg, False))
+            for kind in activity.REQUESTS:
+                for seconds in (3, 6, 10, 0):
+                    request = notices.make("demo", dict(id="a", title="A"), kind, "", "q")
+                    p.receive("show", (request, dict(cfg, seconds=seconds), False))
+                    p.handle(fw._LEAVE, 0, 0)
+                    p.handle(fw._CAPTURECHANGED, 0, 0)
+                    now.return_value += 3600
+                    p.handle(fw._TIMER, fw._ALERT_TIMER, 0)
+                    self.assertEqual((p.mode, p.remaining, p.expires), ("alert", 0, 0))
+                    p.receive("read", ("demo", ("a", {"q"})))
+                    self.assertIs(p.alert[0], request)
+                    p.receive("settled", ("demo", ("a", "q")))
+                    self.assertEqual(p.mode, "orb")
+            p.u.SetTimer.assert_not_called()
+            now.return_value = 60.
+            failure = notices.make("demo", dict(id="b", title="B"), activity.FAILED, "", "fail")
+            p.receive("show", (failure, cfg, False))
             self.assertEqual(p.expires, 63.)
             now.return_value += 3.1
             p.handle(fw._TIMER, fw._ALERT_TIMER, 0)
@@ -320,6 +336,69 @@ class OrbTests(unittest.TestCase):
             p.click("read")
             submit.assert_called_once_with("original", key=note.key)
             self.assertEqual(p.mode, "orb")
+
+    def test_pinned_card_reveals_queued_completion_and_removes_only_the_right_one(self):
+        p = self.panel
+        p.monitor = Mock(return_value=((0, 0, 1920, 1040), 1))
+        p.xy = (0, 0)
+        cfg = notices.settings()
+        a = notices.make("demo", dict(id="a", title="A"), activity.QUESTION, "", "one")
+        b = notices.make("demo", dict(id="b", title="B"), notices.COMPLETE, "", "two")
+        c = notices.make("demo", dict(id="c", title="C"), activity.PERMISSION, "", "three")
+        with patch.object(p, "_submit") as submit:
+            for n in (b, a, c):
+                p.receive("show", (n, cfg, False))
+            self.assertIs(p.alert[0], a)
+            self.assertEqual(p.layout.upcoming, ("B", notices.COMPLETE))
+            self.assertEqual(p.layout.hit(125, 83), "nextAlert")
+            self.assertEqual(p.layout.hit(120, 43), "read")
+            p.receive("read", ("demo", ("b", {"two"})))
+            self.assertEqual(p.layout.upcoming, ("C", activity.PERMISSION))
+            p.receive("settled", ("demo", ("a", "one")))
+            self.assertIs(p.alert[0], c)
+            self.assertIsNone(p.layout.upcoming)
+            self.assertEqual(p.size, sw.PAGES["alert"])
+            p.click("collapse")
+            self.assertEqual(p.mode, "orb")
+            submit.assert_not_called()
+            p.u.SetForegroundWindow.assert_not_called()
+
+    def test_dragging_a_pinned_question_never_activates_the_link(self):
+        p = self.panel
+        p.xy = 0, 0
+        p.monitor = Mock(return_value=((0, 0, 1920, 1040), 1))
+        a = notices.make("demo", dict(id="a", title="A"), activity.QUESTION, "", "one")
+        with patch.object(p, "_submit") as submit:
+            p.receive("show", (a, notices.settings(), False))
+            start = p.xy
+            p.mouse(fw._DOWN, (22 << 16) | 54)
+            p.mouse(fw._MOVE, (52 << 16) | 24)
+            p.mouse(fw._UP, (22 << 16) | 54)
+            self.assertNotEqual(p.xy, start)
+            self.assertEqual((p.alert[0], p.mode, p.expires), (a, "alert", 0))
+            submit.assert_called_once_with(position=list(p.pin))
+            p.engine.switch_thread.assert_not_called()
+
+    def test_expanding_finds_a_request_on_page_two_without_reordering_the_list(self):
+        p = self.panel
+        entries = tuple(sw.Item(str(i), "thread", "model", "", "running", 0,
+                                activity=activity.QUESTION if i == 5 else "") for i in range(6))
+        p.xy = 0, 0
+        p.monitor = Mock(return_value=((0, 0, 1920, 1040), 1))
+        with patch.object(p, "_submit") as submit:
+            p.click("expand")
+            p.engine.floating_view = sw.View("demo", True, False, items=entries, waiting=True)
+            p.refresh()
+            self.assertEqual((p.layout.page, p.layout.items), (1, (entries[5],)))
+            self.assertEqual(p.layout.hit(48, 60), "5")
+            self.assertEqual(p.layout.hit(203, 60), "request:5")
+            p.click(p.layout.hit(203, 60))
+            submit.assert_called_with("switch", tid="5")
+            p.flip(-1)
+            p.engine.floating_view = sw.View("demo", True, False, items=entries, waiting=True, total=2)
+            p.refresh()
+            self.assertEqual(p.layout.page, 0)
+            self.assertEqual(p.layout.items, entries[:5])
 
     def test_light_only_and_status_events_do_not_interrupt_a_draft(self):
         p, q = self.panel, self.panel.chat

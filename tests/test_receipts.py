@@ -76,6 +76,35 @@ class ReadSyncTests(unittest.TestCase):
     def shown(self):
         return [c.args[1][0] for c in self.post.call_args_list if c.args[0] == "show"]
 
+    def test_live_poll_publishes_clickable_question_and_answer_before_any_board_refresh(self):
+        self.append("a", dict(type="task_started", turn_id="main"))
+        self.e.check_signals()
+        with patch.object(self.e, "scan") as scan, patch.object(self.e, "switch_thread") as switch:
+            self.append("a", dict(type="item_completed", turn_id="main", item=dict(
+                type="AgentMessage", id="q", delivery="async", questions=[{"title": "option"}])))
+            self.e.check_signals()
+            note, = self.shown()
+            self.assertEqual(self.e.rows["a"]["activity"], note.kind)
+            self.assertTrue(self.e.floating_view.waiting)
+            self.assertFalse(self.e.floating_view.items)
+            self.assertEqual(self.e.floating_view.completed, 0)
+            switch.assert_not_called()
+            self.e.open_request(self.owner, note.key)
+            switch.assert_called_once_with(self.owner, "a")
+            self.receipt("a", "main")
+            self.e.check_signals()
+            self.assertTrue(self.e.floating_view.waiting)
+            self.append("a", dict(type="item_completed", turn_id="main", item=dict(
+                type="UserMessage", client_id="reply", content=[{"type":"text", "text":"ok"}])))
+            self.e.check_signals()
+            self.assertFalse(self.e.rows["a"]["activity"])
+            self.assertFalse(self.e.floating_view.waiting)
+            self.assertFalse(self.e.inbox.recent)
+            scan.assert_not_called()
+            with self.assertRaises(engine.Invalid):
+                self.e.open_request(self.owner, note.key)
+            self.assertEqual(len(self.shown()), 1)
+
     def test_read_before_poll_does_not_show_beep_or_signal(self):
         self.e.profile["notifications"]["mode"] = "A"
         self.append("a", dict(type="task_started", turn_id="closed"),

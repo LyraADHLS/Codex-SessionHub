@@ -163,6 +163,10 @@ def _orb(c, art, view, notice, glow=""):
             c.box(x, 0, width, 17, 0x040611, 8)
             c.box(x + 1.5, 1.5, width - 3, 14, fill, 7)
         c.text(label, x + 1, 0, width - 2, 16.5, 10 if len(label) > 1 else 11, NIGHT, True, 1)
+    if view.waiting:
+        # Separate from the blue completion badge and the green running dot.
+        c.dot(6, 30, 11, 11, 0x091221)
+        c.dot(7.5, 31.5, 8, 8, AMBER)
     if view.running and not view.problem:
         c.dot(27.5, 31.5, 9, 9, 0x091221)
         c.dot(29, 33, 6, 6, MINT)
@@ -237,7 +241,16 @@ def _alert(c, art, layout, hover, alert, queued):
         detail = note.kind + " · " + detail
     ink = accent(note.kind)
     c.text(detail, 61, 29, w - 83, 17, 11, FAINT if preview else ink)
-    if queued:
+    if layout.upcoming:
+        title, kind = layout.upcoming
+        c.box(12, 69, w - 24, 1, EDGE)
+        if hover == "nextAlert":
+            c.box(8, 72, w - 16, 24, 0x1B2843, 7)
+        c.text(kind, 14, 72, 60, 23, 11, accent(kind), True)
+        c.text(title, 76, 72, w - 170, 23, 11, ICE)
+        more = f"下一条 ({queued})  ›" if queued > 1 else "下一条  ›"
+        c.text(more, w - 94, 72, 78, 23, 11, ICE if hover == "nextAlert" else AQUA, True, 2)
+    elif queued:
         c.text(f"下一条 ({queued})  ›", w - 99, 45, 82, 19, 11,
                ICE if hover == "nextAlert" else AQUA, True, 2)
     elif preview:
@@ -281,7 +294,9 @@ def draw(c, art, layout, hover="", notice="", alert=None, chat=None, saving=(), 
         c.text(title, 10, HEADER, w - 20, ROW, 12, FAINT, False, 1)
     for i, item in enumerate(layout.items):
         top = HEADER + i * ROW
-        hot = hover == item.tid
+        pending = item.activity in activity.REQUESTS
+        link = pending and hover == "request:" + item.tid
+        hot = hover == item.tid or link
         if hot:
             c.box(7, top + 1, w - 14, ROW - 2, 0x1B2843, 8)
         if item.completed:
@@ -289,20 +304,21 @@ def draw(c, art, layout, hover="", notice="", alert=None, chat=None, saving=(), 
             width = (15, 19, 24)[len(label) - 1]
             c.box(6, top + 7, width, 15, 0x153653, 7)
             c.text(label, 6, top + 6, width, 16, 10, AQUA, True, 1)
-        c.text(item.title, 34, top + 3, w - 111, 20, 13, AQUA if hot else ICE, True)
+        c.text(item.title, 34, top + 3, w - (122 if pending else 111), 20, 13, AQUA if hot else ICE, True)
         c.text(item.model, 34, top + 23, 90 if item.combo else w - 50, 16, 11, FAINT)
         if item.combo:
             c.text(item.combo, 127, top + 23, w - 143, 16, 11, LILAC, False, 2)
         label, bg, fg = COLORS.get(item.status, COLORS["unknown"])
-        if item.activity in activity.REQUESTS:
-            label, bg, fg = item.activity, 0x36291F, AMBER
         if chat and item.tid in chat.drafts:
             label = "发送中" if item.tid in chat.sending else "有草稿"
             bg, fg = 0x31294D, LILAC
         if v.problem and item.status != "untracked":
             label, bg, fg = COLORS["unknown"]
-        c.box(w - 72, top + 4, 58, 19, bg, 6)
-        c.text(label, w - 72, top + 4, 58, 19, 11, fg, False, 1)
+        if pending:
+            label, bg, fg = item.activity + " ↗", 0x55402B if link else 0x36291F, AMBER
+        width = 70 if pending else 58
+        c.box(w - 14 - width, top + 4, width, 19, bg, 6)
+        c.text(label, w - 14 - width, top + 4, width, 19, 11, fg, False, 1)
 
     y = h - FOOTER
     c.box(13, y, w - 26, 1, EDGE)

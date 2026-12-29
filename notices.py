@@ -126,7 +126,7 @@ class Cursor:
     @property
     def request(self):
         label = self.requests.label
-        return (self.turn, label) if label else None
+        return (self.turn, label, self.requests.group) if label else None
 
     def parse(self, events, mode, row, *, updates=False):
         batch = deque(maxlen=LIMIT)
@@ -199,13 +199,22 @@ class Cursor:
                 self.turn, self.last, self.final = turn, None, ""
             if mode == "off":
                 continue
+            if (updates and self.turn and (turn == self.turn or (not turn and not self.child_scope))
+                    and (key := activity.published(payload))):
+                # The async card and its tool acknowledgement share one call ID.
+                # Never treat its text as a final answer or progress preview.
+                self.requests.consume(dict(type="_published_question", call_id=key))
+                continue
             item = visible(payload)
             if not item:
                 continue
             role, text, key = item
             if role == "user":
                 if self.requests.pending:
-                    self.requests.answer(text)
+                    user = payload.get("item")
+                    typed = (turn == self.turn and isinstance(user, dict)
+                             and bool(identifier(user.get("client_id"))))
+                    self.requests.answer(text, typed=typed)
                 self.last, self.final = None, ""
                 continue
             if not isinstance(text, str) or not text.strip():
@@ -231,8 +240,6 @@ class Cursor:
                 batch.append((PROGRESS, clip(text), source))
         # A request answered or superseded within the same scan never flashes.
         if self.request and self.request != previous and updates and mode != "off":
-            self.watching.add(self.turn)
-            self.checked = None
             batch.append((self.requests.label, "", self.turn))
         return batch
 
@@ -306,10 +313,11 @@ class Inbox:
             if read:
                 cur.signals.difference_update(read)
                 cur.watching.difference_update(read)
-                if cur.turn in read:
-                    cur.requests = activity.Requests()
+                # Seeing a turn is not an answer to its open question. Requests
+                # settle on an answer, a tool result or an actual turn boundary.
                 self.recent = deque((n for n in self.recent
-                                     if n.tid != tid or n.turn_id not in read), maxlen=LIMIT)
+                                     if n.tid != tid or n.turn_id not in read
+                                     or n.kind in activity.REQUESTS), maxlen=LIMIT)
                 if self.post:
                     # Include cards still on screen or queued after recent history overflow.
                     self.post("read", (self.owner, (tid, frozenset(read))))
@@ -327,9 +335,15 @@ class Inbox:
         read = self.reconcile(row, boundary)
         audible, quiet = False, None
         for kind, text, turn in fresh:
-            if turn in read:
+            if turn in read and kind not in activity.REQUESTS:
                 continue
             note = make(self.owner, row, kind, text, turn)
+            # Keep a long-lived card usable while other tasks generate traffic.
+            # There is at most one live request per monitored thread (max 30).
+            if len(self.recent) == LIMIT and self.recent[-1].kind in activity.REQUESTS:
+                expired = next((n for n in reversed(self.recent) if n.kind not in activity.REQUESTS), None)
+                if expired:
+                    self.recent.remove(expired)
             self.recent.appendleft(note)
             if quiet is None:
                 quiet = self.light_only(config)

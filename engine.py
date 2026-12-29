@@ -324,8 +324,10 @@ class Engine:
                 sample = self.rows[tid].copy()
                 notified |= self.inbox.observe(sample, end, self.profile["notifications"],
                                                boundaries.get(tid))
-                self.rows[tid]["completed"] = sample["completed"]
-                self.rows[tid]["signals"] = sample["signals"]
+                # The quick poll may be the only scan between a question and
+                # its answer. Publish its clickable state in the same transaction.
+                for field in ("completed", "signals", "activity"):
+                    self.rows[tid][field] = sample[field]
                 if cursors[tid].offset == end and cursors[tid].lifecycle:
                     refresh.append(tid)
             self._sound(notified)
