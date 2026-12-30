@@ -1,8 +1,8 @@
 # Codex SessionHub
 
-**尚在开发中 · Under active development**　|　Windows x64　|　1.20.0 Preview 1
+**尚在开发中 · Under active development**　|　Windows x64　|　1.21.0 Preview 1
 
-[简体中文](#简体中文) · [English](#english) · [预览版下载 / Releases](https://github.com/LyraADHLS/Codex-SessionHub/releases) · [更新说明 / Release notes](docs/releases/v1.20.0-preview.1.md)
+[简体中文](#简体中文) · [English](#english) · [预览版下载 / Releases](https://github.com/LyraADHLS/Codex-SessionHub/releases) · [更新说明 / Release notes](docs/releases/v1.21.0-preview.1.md)
 
 **一个悬浮球，跟进多个 Codex 会话。** 一眼看清哪些任务已完成、哪些对话有新提问，方便时再回复。
 
@@ -14,11 +14,11 @@
   <a href="docs/question-card.png"><img src="docs/question-card.png" alt="提问卡片下方显示另一项任务完成 / An open question with another task's completion underneath" width="60%"></a>
 </p>
 
-界面为简体中文，截图使用模拟数据。本项目由社区独立开发，与 OpenAI 无隶属关系。
+支持简体中文和英文。右键悬浮球即可切换。截图使用模拟数据。本项目由社区独立开发，与 OpenAI 无隶属关系。
 
-The interface is in Simplified Chinese. Screenshots use sample data. This is an independent project unaffiliated with OpenAI.
+The interface supports English and Simplified Chinese. Right-click the orb to switch languages. Screenshots use sample data. This is an independent project unaffiliated with OpenAI.
 
-[对话列表 / Session list](docs/floating.png) · [快速回复 / Quick reply](docs/orb-links.png) · [通知设置 / Notifications](docs/notifications.png)
+[对话列表 / Session list](docs/floating.png) · [快速回复 / Quick reply](docs/orb-links.png) · [通知设置 / Notifications](docs/notifications.png) · [中文设置](docs/orb-settings.png) · [English settings](docs/orb-settings-en.png)
 
 ## 简体中文
 
@@ -32,6 +32,12 @@ The interface is in Simplified Chinese. Screenshots use sample data. This is an 
 4. 点对话名称看最近一轮。按 `Ctrl + V` 粘贴截图，`Enter` 发送，`Shift + Enter` 换行。点蓝色链接可打开网页或本地文件。只打开你信任的链接。
 
 点 **×** 会收回悬浮球。右键悬浮球 → **完全退出** → **确认退出** 才会结束程序。退出会清空草稿和本次计数，保留设置及 Codex 对话。
+
+### 切换语言
+
+右键悬浮球，直接选择 **跟随系统**、**简体中文** 或 **English**。也可以打开看板 → **平台设置** → **界面语言**。选中即保存，无需重启。即使尚未登录 Codex 或关闭了提醒，也能从悬浮球切换。
+
+默认跟随 Windows 显示语言。中文系统显示简体中文，其他系统显示英文。手动选择会保存在本机，同一 Windows 用户切换 Codex 账号时仍沿用。切换语言会保留会话原文、草稿、图片、提醒和计数。
 
 ### 看懂提醒
 
@@ -83,10 +89,16 @@ Keep working or playing while Codex runs several tasks. SessionHub watches the l
 
 1. Install the Microsoft Store version of Codex on Windows. Sign in with a ChatGPT account and start a local session. SessionHub needs the desktop app package. The Codex CLI alone is insufficient.
 2. On [Releases](https://github.com/LyraADHLS/Codex-SessionHub/releases), look for a Windows x64 ZIP marked **Pre-release**. Extract it and run `CodexSessionHub.exe`. This preview is unsigned. If the package is unavailable, [run from source](#run-from-source).
-3. Click the orb → **打开看板** (Open dashboard) → **管理对话** (Manage sessions). Select up to 30 sessions. Closing the dashboard leaves the orb running.
+3. Click the orb → **Dashboard** → **Manage sessions**. Select up to 30 sessions. Closing the dashboard leaves the orb running.
 4. Click a session name to read the latest turn. Paste a screenshot with `Ctrl + V`, send with `Enter`, or add a line break with `Shift + Enter`. Blue links open web pages or local files. Only open links you trust.
 
-**×** folds the panel back into the orb. To quit, right-click the orb → **完全退出** (Quit) → **确认退出** (Confirm). Quitting clears unsent drafts and counters for this run. Your preferences and Codex conversations stay on disk.
+**×** folds the panel back into the orb. To quit, right-click the orb → **Quit SessionHub** → **Quit**. Quitting clears unsent drafts and counters for this run. Your preferences and Codex conversations stay on disk.
+
+### Switch languages
+
+Right-click the orb and select **System**, **简体中文** or **English**. On the dashboard, choose **Settings → Language**. Changes are saved immediately. You can switch from the orb even when signed out of Codex or when alerts are off.
+
+**System** uses Simplified Chinese for a Chinese Windows display language and English otherwise. Your selection stays on this computer for your Windows user across Codex accounts. Session titles, messages, drafts, images, alerts and counters stay intact.
 
 ### Reading the orb
 
@@ -97,10 +109,10 @@ Keep working or playing while Codex runs several tasks. SessionHub watches the l
 | Amber | A question or permission request is open. The desktop card stays until you respond, the request ends, or you dismiss it. After **×**, an amber dot remains. Click the amber label in the list to return to Codex. |
 | Rose | A task failed or was interrupted. A silent card appears for about three seconds on the desktop. The counter stays unchanged. |
 
-If three tasks finish and you read two in Codex, the orb shows **1** when read receipts sync. The dashboard total (**本次完成**) stays at **3**. If a receipt is unavailable, the alert stays. Old messages never count on startup.
+If three tasks finish and you read two in Codex, the orb shows **1** when read receipts sync. The **Completed** total on the dashboard stays at **3**. If a receipt is unavailable, the alert stays. Old messages never count on startup.
 
-- **Full screen** defaults to a four-second glow without a popup or sound. Right-click **只亮灯** (Light only) to choose **全屏时** (Full screen), **始终** (Always), or **关闭** (Off). Exclusive full-screen games may hide the orb.
-- For **completion alerts only**, turn off **提问与异常** (Questions and errors) and **实时进度提醒** (Progress alerts). Per-session choices under **通知** (Notifications) can override global settings. You handle questions and approvals in Codex.
+- **Full screen** defaults to a four-second glow without a popup or sound. Right-click the orb and click **Light only** to cycle through **Full screen**, **Always**, and **Off**. Exclusive full-screen games may hide the orb.
+- For **completion alerts only**, turn off **Questions & errors** and **Progress alerts**. Per-session choices under **Notifications** can override global settings. You handle questions and approvals in Codex.
 - To set a **session shortcut**, press `Alt + K` on the dashboard. See the [illustrated guide](docs/GUIDE.md) and [version history](docs/RELEASE.md) in Chinese.
 
 ### Run from source
@@ -114,7 +126,7 @@ if ($LASTEXITCODE -eq 0) { python -X utf8 -B app.py }
 
 ### Data and limitations
 
-- Monitoring reads local records without calling a model. A manual reply goes to the Codex queue and may use your quota when executed. **已入队** (Queued) confirms receipt only. Check the original session if it's idle or the result is unclear. SessionHub never sends follow-ups, retries a submission, or grants approval on its own.
+- Monitoring reads local records without calling a model. A manual reply goes to the Codex queue and may use your quota when executed. **Queued** confirms receipt only. Check the original session if it's idle or the result is unclear. SessionHub never sends follow-ups, retries a submission, or grants approval on its own.
 - The dashboard starts on demand on a random `127.0.0.1` port. Its URL contains an access token. Keep the URL private and avoid port forwarding. Account and workspace preferences live in `%LOCALAPPDATA%\CodexSessionHub\profiles` and are readable by the same Windows user.
 - Alerts depend on local records, read receipts, and experimental interfaces. Codex updates can delay or break detection. Ordinary questions in prose don't trigger a card. Check the original session for important decisions.
 

@@ -64,10 +64,10 @@ const states = {
   unknown: "状态未知",
 };
 const pill = (s) =>
-  '<span class="pill ' + s + '"><i class="dot"></i>' + states[s] + "</span>";
+  '<span class="pill ' + s + '"><i class="dot"></i>' + tr(states[s]) + "</span>";
 const time = (n, long = false) =>
   n
-    ? new Date(n * 1000).toLocaleString("zh-CN", {
+    ? new Date(n * 1000).toLocaleString(SessionHubLanguage.locale, {
         ...(long ? { month: "2-digit", day: "2-digit" } : {}),
         hour: "2-digit",
         minute: "2-digit",
@@ -108,13 +108,13 @@ function openModal(title, html, actions = "", ok = null) {
     title +
     "</h2>" +
     grow +
-    '<button title="关闭" data-a="close" data-i="close">' +
+    '<button title="' + tr("关闭窗口") + '" data-a="close" data-i="close">' +
     icon("close") +
     "</button></div>" +
     html +
     '<p class="danger" id="err"></p>' +
     (actions
-      ? '<div class="actions">' + btn("close", "取消") + actions + "</div>"
+      ? '<div class="actions">' + btn("close", tr("取消")) + actions + "</div>"
       : "") +
     "</div>";
   if (!modal.open) modal.showModal();
@@ -152,7 +152,7 @@ async function call(action = "state", payload = {}) {
     busy = true;
     $("#busy").hidden = action === "send";
     $("#busy b").textContent =
-      action === "verify" ? "正在核验账号…" : "正在处理…";
+      action === "verify" ? tr("正在核验账号…") : tr("正在处理…");
     modal.dataset.loading = "true";
     if (modal.open) $("#err").textContent = $("#busy b").textContent;
   }
@@ -170,7 +170,13 @@ async function call(action = "state", payload = {}) {
     });
     const d = await res.json();
     if (ticket !== serial) return;
-    if (!res.ok) throw new Error(d.message || "连接失败");
+    if (!res.ok) throw new Error(d.message || tr("连接失败"));
+    if (action === "language") {
+      updateLanguage(d.language);
+      toast(tr("语言已保存"));
+      return;
+    }
+    updateLanguage(d.language);
     if (action === "shortcuts") {
       keys.close();
       if (modal.open) {
@@ -181,35 +187,37 @@ async function call(action = "state", payload = {}) {
     if (d.state.error) {
       if (state) reset();
       $("#loading").hidden = false;
-      $("#waitText").textContent = d.state.error;
+      $("#waitText").textContent = tr(d.state.error);
       return;
     }
     if (state && state.account.id !== d.state.account.id) reset();
     $("#loading").hidden = true;
-    document.title = "Codex SessionHub · 会话中枢";
+    document.title = tr("Codex SessionHub · 会话中枢");
     state = d.state;
     render();
     if (action === "send") return d.result?.[0];
     if (write && !["refresh", "density"].includes(action))
       toast(
         action === "floating"
-          ? "已唤起悬浮球"
+          ? tr("已唤起悬浮球")
           : action === "orbSettings"
-            ? "已打开悬浮球设置"
+            ? tr("已打开悬浮球设置")
             : action === "shortcuts"
-              ? "快捷键已保存"
+              ? tr("快捷键已保存")
               : action === "notifications"
-                ? "通知设置已保存"
-                : "操作完成",
+                ? tr("通知设置已保存")
+                : tr("操作完成"),
       );
   } catch (e) {
     const msg =
-      e instanceof TypeError ? "连接已断开，请从托盘重新打开 Codex SessionHub" : e.message;
+      e instanceof TypeError ? tr("连接已断开，请从托盘重新打开 Codex SessionHub") : e.message;
     if (ticket !== serial) return;
+    if (action === "language" && $("#language"))
+      $("#language").value = SessionHubLanguage.mode;
     if (action === "send") throw new Error(msg);
     if (action === "shortcuts") keys.error(msg);
     else if (!write) {
-      document.title = "Codex SessionHub 连接中断";
+      document.title = tr("Codex SessionHub 连接中断");
       SessionHubRefs.close();
       keys.close();
       window.SessionHubReader?.close();
@@ -233,7 +241,7 @@ function render() {
   $("#identity").innerHTML =
     '<span class="avatar">' +
     icon("user") +
-    '</span><span class="ellipsis"><b>Codex 账号</b><small>已连接本机</small></span>' +
+    '</span><span class="ellipsis"><b>' + tr("Codex 账号") + '</b><small>' + tr("已连接本机") + '</small></span>' +
     grow +
     icon("right");
   $("#sideList").innerHTML = s.rows
@@ -245,7 +253,7 @@ function render() {
           esc(r.title) +
           "</span>" +
           grow +
-          (SessionHubBoard.signals(r) ? '<span class="fresh" title="待查看的已完成任务">' + SessionHubBoard.signals(r) + "</span>" : "") +
+          (SessionHubBoard.signals(r) ? '<span class="fresh" title="' + tr("待查看的已完成任务") + '">' + SessionHubBoard.signals(r) + "</span>" : "") +
           '<i class="dot ' +
           r.status +
           '"></i>',
@@ -254,23 +262,23 @@ function render() {
       ),
     )
     .join("");
-  $("#sync").innerHTML = icon("shield") + " 本地同步于 " + time(s.synced);
+  $("#sync").innerHTML = icon("shield") + " " + tr("本地同步于") + " " + time(s.synced);
   $("#warning").innerHTML =
     s.problem || s.keyError
       ? '<div class="notice">' +
-        esc([s.problem, s.keyError].filter(Boolean).join(" ")) +
+        esc([s.problem, s.keyError].filter(Boolean).map((msg) => tr(msg)).join(" ")) +
         "</div>"
       : "";
   const layout = $("#layoutSwitch"),
     dense = !!s.dense;
-  const viewName = dense ? "卡片视图" : "紧凑列表";
+  const viewName = dense ? tr("卡片视图") : tr("紧凑列表");
   layout.innerHTML =
     icon(dense ? "grid" : "list") + "<span>" + viewName + "</span>";
   layout.title =
-    "切换到" +
+    tr("切换到") +
     viewName +
     (s.shortcuts.layout ? " · " + s.shortcuts.layout : "");
-  layout.setAttribute("aria-label", "切换到" + viewName);
+  layout.setAttribute("aria-label", tr("切换到") + viewName);
   $("#cardGrid").classList.toggle("dense", dense);
   board.sync(s);
 }
@@ -295,7 +303,7 @@ function pick(list, ids, readable = false) {
           " · " +
           time(r.updated, true) +
           "</small></span></label>" +
-          (readable ? btn("history", "最近一轮", "link", r.id) : "") +
+          (readable ? btn("history", tr("最近一轮"), "link", r.id) : "") +
           "</div>",
       )
       .join("") +
@@ -305,12 +313,12 @@ function pick(list, ids, readable = false) {
 const chosen = () => $$("#choices input:checked").map((el) => el.value);
 function manage() {
   confirmAction(
-    "管理对话",
-    '<p>只显示当前账号与工作区的本机对话。移除监控不会删除原对话。</p><label class="search">' +
+    tr("管理对话"),
+    '<p>' + tr("只显示当前账号与工作区的本机对话。移除监控不会删除原对话。") + '</p><label class="search">' +
       icon("search") +
-      '<input id="find" placeholder="搜索名称或编号"></label>' +
+      '<input id="find" placeholder="' + tr("搜索名称或编号") + '"></label>' +
       pick(state.catalog, new Set(state.ids), true),
-    "保存选择",
+    tr("保存选择"),
     () => call("manage", { ids: chosen() }),
   );
   $("#find").oninput = (e) =>
@@ -321,44 +329,83 @@ function manage() {
           .includes(e.target.value.toLowerCase())),
     );
 }
-function preferences() {
+let pendingLanguage;
+document.addEventListener("close", () => {
+  if (pendingLanguage && !closed) updateLanguage(pendingLanguage);
+}, true);
+function updateLanguage(setting) {
+  if (!setting) return;
+  // Don't replace unfinished forms opened in another window. Apply the newest
+  // selection on the next sync after the user closes that dialog.
+  if (document.querySelector("#keyDialog[open], #targetInfo[open]") ||
+      (modal.open && !$("#language"))) {
+    pendingLanguage = setting;
+    return;
+  }
+  pendingLanguage = null;
+  if (!SessionHubLanguage.sync(setting)) return;
+  board.relabel();
+  window.SessionHubReader?.relabel();
+  if (modal.open) preferences(true);
+  if (state) render();
+}
+function preferences(keep = false) {
+  const seconds = keep ? +$("#seconds").value : state.seconds;
+  const sound = keep ? $("#sound").checked : state.sound;
+  const revision = modalRev;
+  const scroll = modal.querySelector(".dialogBody")?.scrollTop || 0;
   confirmAction(
-    "账号与平台设置",
-    '<div class="item"><span class="avatar">' +
+    tr("账号与平台设置"),
+    '<div class="item languageRow"><label for="language" class="grow"><b>' +
+      tr("界面语言") + '</b><small>' + tr("语言立即生效") + '</small></label>' +
+      '<select id="language"><option value="auto">' + tr("跟随系统") +
+      '</option><option value="zh-CN" lang="zh-CN">简体中文</option>' +
+      '<option value="en" lang="en">English</option></select></div>' +
+      '<div class="item"><span class="avatar">' +
       icon("user") +
-      '</span><div class="grow"><b>本机 Codex 账号</b><small>已核验当前工作区</small></div>' +
-      btn("verify", "重新核验") +
-      '</div><p>跟随本机 Codex 登录。切换账号请先在 Codex 中操作，再重新核验。无法验证身份时停止发送。</p><label class="field">看板刷新间隔<select id="seconds">' +
+      '</span><div class="grow"><b>' + tr("本机 Codex 账号") + '</b><small>' + tr("已核验当前工作区") + '</small></div>' +
+      btn("verify", tr("重新核验")) +
+      '</div><p>' + tr("跟随本机 Codex 登录。切换账号请先在 Codex 中操作，再重新核验。无法验证身份时停止发送。") + '</p><label class="field">' + tr("看板刷新间隔") + '<select id="seconds">' +
       [5, 15, 30, 60, 120]
         .map(
           (n) =>
             '<option value="' +
             n +
             '" ' +
-            (n === state.seconds ? "selected" : "") +
+            (n === seconds ? "selected" : "") +
             ">" +
             n +
-            " 秒</option>",
+            " " + tr("秒") + "</option>",
         )
         .join("") +
       '</select></label><label class="check"><input id="sound" type="checkbox" ' +
-      (state.sound ? "checked" : "") +
-      ">任务完成或进度提醒播放提示音</label>" +
-      '<div class="item"><span class="grow">对话与功能快捷键</span>' +
-      btn("keys", "设置快捷键") +
-      '</div><div class="item"><span class="grow">消息提醒与完全退出</span>' +
-      btn("orbSettings", "悬浮球设置") +
-      "</div><p>关闭看板后悬浮球继续运行。</p>",
-    "保存设置",
+      (sound ? "checked" : "") +
+      ">" + tr("任务完成或进度提醒播放提示音") + "</label>" +
+      '<div class="item"><span class="grow">' + tr("对话与功能快捷键") + '</span>' +
+      btn("keys", tr("设置快捷键")) +
+      '</div><div class="item"><span class="grow">' + tr("消息提醒与完全退出") + '</span>' +
+      btn("orbSettings", tr("悬浮球设置")) +
+      "</div><p>" + tr("关闭看板后悬浮球继续运行。") + "</p>",
+    tr("保存设置"),
     () =>
       call("prefs", {
         seconds: +$("#seconds").value,
         sound: $("#sound").checked,
       }),
   );
+  const select = $("#language");
+  select.value = SessionHubLanguage.mode;
+  select.onchange = () => call("language", { language: select.value });
+  if (keep) {
+    modalRev = revision;
+    select.focus({ preventScroll: true });
+    modal.querySelector(".dialogBody").scrollTop = scroll;
+  }
 }
 function act(a, id) {
   if (busy || closed || a === "ok") return;
+  if (a !== "collapse" && matchMedia("(max-width: 900px)").matches)
+    document.body.classList.remove("compact");
   if (a === "close") return hide();
   if (a === "verify") return call("verify");
   if (a === "orbSettings") return call("orbSettings");
@@ -395,7 +442,7 @@ function act(a, id) {
     case "detail":
       if (!r) return;
       openModal(
-        "对话详情",
+        tr("对话详情"),
         '<div class="item">' +
           tile(r) +
           '<b class="ellipsis">' +
@@ -407,20 +454,20 @@ function act(a, id) {
           esc(SessionHubRefs.describe(r)) +
           "</p><p>" +
           esc(r.cwd) +
-          "</p><p>最后写入 " +
+          "</p><p>" + tr("最后写入") + " " +
           time(r.updated, true) +
-          "　·　排队 " +
-          (r.pending ?? "未知") +
-          '</p><div class="line"><h3>最近回复预览</h3>' +
+          "　·　" + tr("排队") + " " +
+          (r.pending ?? tr("未知")) +
+          '</p><div class="line"><h3>' + tr("最近回复预览") + '</h3>' +
           grow +
-          btn("history", "最近一轮", "link", id) +
+          btn("history", tr("最近一轮"), "link", id) +
           '</div><div class="quote" id="detailPreview"></div>' +
-          "<p>状态依据本机日志估计，长时间没有新记录不会被判断为已完成。</p>",
-        btn("native", "原会话 ↗", "btn", id),
+          "<p>" + tr("状态依据本机日志估计，长时间没有新记录不会被判断为已完成。") + "</p>",
+        btn("native", tr("原会话 ↗"), "btn", id),
       );
       return SessionHubRefs.render(
         $("#detailPreview"),
-        r.preview || "近期日志中没有可用回复",
+        r.preview || tr("近期日志中没有可用回复"),
         r.preview_refs,
         id,
       );
@@ -454,9 +501,9 @@ async function followOrb() {
       ++serial;
       clearInterval(poll);
       reset();
-      document.title = "Codex SessionHub 已退出";
+      document.title = tr("Codex SessionHub 已退出");
       $("#loading").hidden = false;
-      $("#waitText").textContent = "Codex SessionHub 已退出，可以关闭此窗口。";
+      $("#waitText").textContent = tr("Codex SessionHub 已退出，可以关闭此窗口。");
       $$("#loading button").forEach((b) => (b.hidden = true));
       if (window.opener || history.length === 1) window.close();
     } catch {

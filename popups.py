@@ -89,6 +89,7 @@ class Conversation:
         self.busy = self.hint = self.title = self.model = ""
         self.images, self.drafts, self.sending, self.results = [], {}, {}, {}
         self.content = ""
+        self.source_refs, self.source_styles = (), None
         self.previous_window = None
 
     @property
@@ -151,9 +152,7 @@ class Conversation:
             self.hint = "正在发送…"
             self.set_text("正在等待入队结果…")
         elif note.demo:
-            intro = "你\n请比较两版封面。\n\n"
-            self.set_text(*typography.orb(intro + "Codex\n" + note.text, [],
-                                          [(0, True), (typography.units(intro), True)]))
+            self._display()
             self.u.SendMessageW(self.editor, 0xCF, 1, 0)
             self.hint = "这是模拟消息，不会发送。"
         else:
@@ -183,6 +182,7 @@ class Conversation:
         self.document = self.opening = None
         self.view = self.note = self.pending = self.token = None
         self.content = self.title = self.model = self.busy = self.hint = ""
+        self.source_refs, self.source_styles = (), None
         self.u.SetWindowLongW(self.hwnd, -20, 0x08000088)
         target, self.previous_window = self.previous_window, None
         if (target and target != self.hwnd and self.u.GetForegroundWindow() == self.hwnd
@@ -216,8 +216,7 @@ class Conversation:
             self.edit_line = self.line_height()
         self.resize_reader()
         if new_font and font and self.content:
-            self.document.display(windows_text(self.content), tuple(self.document.refs.values()),
-                                  self.document.styles)
+            self._display()
         u.MoveWindow(self.editor, *(round(v * self.scale) for v in self.boxes.editor), True)
         self.update_editor_scroll()
         if first:
@@ -263,8 +262,27 @@ class Conversation:
         self.u.MoveWindow(self.reader, *(round(v * self.scale) for v in box), True)
 
     def set_text(self, text, refs=(), styles=None):
-        self.content = text
+        self.content, self.source_refs, self.source_styles = text, refs, styles
+        self._display()
+
+    def _display(self):
+        tr = self.panel.view.language
+        if self.note and self.note.demo:
+            intro = "你\n" + tr("请比较两版封面。") + "\n\n"
+            self.content, self.source_refs, self.source_styles = typography.orb(
+                intro + "Codex\n" + tr(self.note.text), [],
+                [(0, True), (typography.units(intro), True)])
+        text, refs, styles = typography.localize_labels(
+            self.content, self.source_refs, self.source_styles, tr)
+        if text in ("正在等待入队结果…", "暂无公开回复，可以在下方输入消息。"):
+            text = tr(text)
         self.document.display(windows_text(text), refs, styles)
+
+    def relabel(self):
+        if self.document and self.content:
+            mark = self.document.reading_position()
+            self._display()
+            self.document.restore_position(mark)
 
     def open_ref(self, ref):
         if self.note and not self.note.demo and self.view and not self.opening:
@@ -345,14 +363,14 @@ class Conversation:
             if ok:
                 body = self.body().strip()
                 if self.images:
-                    body += (" " if body else "") + f"[{len(self.images)} 张图片]"
+                    body += (" " if body else "") + self.panel.view.language("[{count} 张图片]", count=len(self.images))
                 label = "你 · 已入队"
                 start = typography.units(self.content) + 1
-                runs, paragraphs = self.document.styles or ([], [])
+                runs, paragraphs = self.source_styles or ([], [])
                 styles = (runs + [(start, start + typography.units(label), "user")],
                           paragraphs + [(start, 14, 0, 0, (), "user")])
                 self.set_text(self.content + "\n" + label + "\n" + body,
-                              tuple(self.document.refs.values()), styles)
+                              self.source_refs, styles)
                 self.u.SetWindowTextW(self.editor, "")
                 self.update_editor_scroll()
                 dispose(self.images)
@@ -417,7 +435,7 @@ class Conversation:
     def choose_pictures(self):
         token, self.busy = self.token, "pick"
         try:
-            paths = nativeinput.choose(self.hwnd)
+            paths = nativeinput.choose(self.hwnd, self.panel.view.language)
             if token != self.token:
                 return
             blobs = nativeinput.read_files(paths, len(self.images), sum(i[2] for i in self.images))
@@ -458,7 +476,7 @@ class Conversation:
         yield "native", "原会话 ↗", (11, box.toolbar + 2, 76, 28), "link"
         others = sum(it.completed for it in self.panel.view.items if it.tid != self.note.tid)
         if others:
-            yield "others", f"其他对话待看 {others} 项 ›", (90, box.toolbar + 2, w - 180, 28), "link"
+            yield "others", self.panel.view.language("其他对话待看 {count} 项 ›", count=others), (90, box.toolbar + 2, w - 180, 28), "link"
         if self.view and not self.pending:
             yield "refresh", "刷新", (w - 79, box.toolbar + 2, 66, 28), "link"
         for i in range(len(self.images)):
@@ -508,9 +526,10 @@ class Conversation:
             return
         box = self.boxes
         w, h = box.width, box.height
+        tr = self.panel.view.language
         model = self.model.replace("gpt-", "GPT-").replace("-astra", " Astra")
-        c.text(self.title, 44, 4, w - 96, 24, 15, ICE, True)
-        c.text(model or "模型未记录", 44, 27, w - 96, 19, 11, FAINT)
+        c.text(tr(self.title) if self.note.demo else self.title, 44, 4, w - 96, 24, 15, ICE, True)
+        c.text(tr(model) if self.note.demo else model or tr("模型未记录"), 44, 27, w - 96, 19, 11, FAINT)
         c.box(12, 54, w - 24, box.toolbar - 54, PAPER, 10)
         for i, (url, preview, _) in enumerate(self.images):
             x, y = 18 + box.step * i, box.thumbnails
@@ -525,14 +544,16 @@ class Conversation:
         if preview:
             c.text(preview, 16, box.toolbar, w - 32, 32, 12, AQUA)
         if self.note.demo:
-            c.text("点右上角 × 收回悬浮球", 16, box.footer, w - 32, 32, 12, AQUA, False, 1)
+            c.text(tr("点右上角 × 收回悬浮球"), 16, box.footer, w - 32, 32, 12, AQUA, False, 1)
         else:
             hint = self.hint
             if self.hint == GUIDE:
                 hint = "Enter 发送" if w < 388 else GUIDE
                 if self.images:
-                    hint = f"已选 {len(self.images)} / 6 张图片"
-            c.text(hint, 92, box.footer, w - 201, 32, 11, fg, False, 1)
+                    hint = tr("已选 {count} / 6 张图片", count=len(self.images))
+            hint = tr(hint)
+            wrap = len(hint) * 5.7 > w - 205 and self.hint != GUIDE
+            c.text(hint, 92, box.footer + int(wrap), w - 201, 32, 11, fg, False, 1, wrap=wrap)
         grip = AQUA if hover == "size:se" else 0x667EA6
         for i, j in ((0, 0), (1, 0), (0, 1), (2, 0), (1, 1), (0, 2)):
             c.dot(w - 9 - 3 * i, h - 9 - 3 * j, 1.5, 1.5, grip)
@@ -551,5 +572,5 @@ class Conversation:
                 fg = ICE
             elif hot or kind == "subtle":
                 c.box(x, y, width, height, 0x273858 if hot else FIELD, 8)
-            c.text(label, x, y - int(kind == "icon"), width, height,
+            c.text(tr(label), x, y - int(kind == "icon"), width, height,
                    19 if kind == "icon" else 12, fg, kind == "solid", 1)

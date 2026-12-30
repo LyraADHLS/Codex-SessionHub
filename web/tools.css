@@ -36,6 +36,10 @@
 .workContent > div > span {
   color: #667089;
 }
+html:lang(en) .workContent > div > span {
+  width: 55px;
+  white-space: nowrap;
+}
 .workRefs {
   display: flex;
   gap: 8px;
@@ -113,6 +117,21 @@
 }
 #boardSearch {
   min-width: 166px;
+}
+html:lang(en) #boardSearch {
+  min-width: min(236px, 69vw);
+}
+html:lang(en) #boardTabs {
+  flex-wrap: wrap;
+}
+@media (max-width: 560px) {
+  html:lang(en) footer {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  html:lang(en) footer > span:last-child {
+    white-space: nowrap;
+  }
 }
 #layoutSwitch {
   font-size: 12px;

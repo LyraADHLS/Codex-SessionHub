@@ -2,26 +2,26 @@
 // No chat text is ever inserted as HTML. Keep link labels separate from real targets.
 const SessionHubRefs = (() => {
   function model(row) {
-    const name = (row?.model || "模型未记录")
+    const name = (row?.model || tr("模型未记录"))
       .replace(/^gpt-/i, "GPT-")
       .replace(/-astra$/i, " Astra");
     const effort = row?.reasoning_effort;
     const label =
       {
-        persistent: "持续",
-        minimal: "最低",
-        low: "低",
-        medium: "中",
-        high: "高",
-        xhigh: "超高",
+        persistent: tr("持续"),
+        minimal: tr("最低"),
+        low: tr("低"),
+        medium: tr("中"),
+        high: tr("高"),
+        xhigh: tr("超高"),
         ultra: "Ultra",
-        none: "无",
+        none: tr("无"),
       }[effort] || effort;
     return name + (label ? " · " + label : "");
   }
   function describe(row) {
     return [
-      row?.model || "模型未记录",
+      row?.model || tr("模型未记录"),
       row?.reasoning_effort,
       row?.model_provider,
     ]
@@ -43,11 +43,11 @@ const SessionHubRefs = (() => {
     const win = $("#targetInfo");
     current = { ref, tid };
     $("#targetTitle").textContent =
-      ref.kind === "thread" ? "Codex 会话" : "本地文件";
+      ref.kind === "thread" ? tr("Codex 会话") : tr("本地文件");
     $("#targetPath").textContent = href(ref);
     $("#targetMessage").textContent = msg;
     $("#targetReveal").hidden = ref.kind !== "file";
-    $("#targetOpen").textContent = ref.kind === "file" ? "打开" : "回到 Codex";
+    $("#targetOpen").textContent = ref.kind === "file" ? tr("打开") : tr("回到 Codex");
     if (!win.open) win.showModal();
   }
   function init() {
@@ -63,13 +63,13 @@ const SessionHubRefs = (() => {
       if (!current) return;
       try {
         await navigator.clipboard.writeText(href(current.ref));
-        $("#targetMessage").textContent = "已复制";
+        $("#targetMessage").textContent = tr("已复制");
       } catch {
         const range = document.createRange();
         range.selectNodeContents($("#targetPath"));
         getSelection().removeAllRanges();
         getSelection().addRange(range);
-        $("#targetMessage").textContent = "请按 Ctrl + C 复制";
+        $("#targetMessage").textContent = tr("请按 Ctrl + C 复制");
       }
     };
   }
@@ -103,13 +103,13 @@ const SessionHubRefs = (() => {
       const data = await r.json();
       if (!valid()) return;
       if (!r.ok)
-        return info(ref, tid, data.message || "打开失败，请复制路径。");
+        return info(ref, tid, data.message || tr("打开失败，请复制路径。"));
       if (view) $("#targetMessage").textContent = data.message;
       else if ($("#reader").open) window.SessionHubReader?.feedback(data.message);
       else if (modal.open) $("#err").textContent = data.message;
       else toast(data.message);
     } catch {
-      if (valid()) info(ref, tid, "无法连接本机 Codex SessionHub。可直接复制地址。");
+      if (valid()) info(ref, tid, tr("无法连接本机 Codex SessionHub。可直接复制地址。"));
     } finally {
       opened.delete(key);
     }
@@ -144,7 +144,7 @@ const SessionHubRefs = (() => {
       link.dataset.kind = "web";
     } else {
       link.type = "button";
-      link.title = href(ref) + "\n右键查看地址和更多操作";
+      link.title = href(ref) + "\n" + tr("右键查看地址和更多操作");
       link.dataset.kind = ref.kind;
       link.onclick = () => follow(ref, tid);
       link.oncontextmenu = (e) => {

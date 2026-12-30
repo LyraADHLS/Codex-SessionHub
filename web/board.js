@@ -3,6 +3,8 @@
 // A card owns its input element. Polling and filtering never copy text from
 // one chat to another. No draft is written to disk or to browser storage.
 const SessionHubBoard = (() => {
+  const tr = typeof module === "object" && module.exports
+    ? require("./i18n.js").tr : SessionHubLanguage.tr;
   const attention = (r) =>
     !!r.activity || !!r.flag || ["error", "aborted", "stale", "unknown"].includes(r.status);
   const signals = (r) => Number(r.signals ?? r.completed ?? 0);
@@ -26,7 +28,7 @@ const SessionHubBoard = (() => {
         r.quote_refs?.length ||
         r.extra_refs?.length,
     ],
-    drafts: ["有草稿", (_, draft) => draft],
+    drafts: ["草稿", (_, draft) => draft],
   };
   function plain(value) {
     return String(value || "")
@@ -51,22 +53,25 @@ const SessionHubBoard = (() => {
       return Boolean(c && (c.box.value.trim() || c.input.has));
     };
     const buttons = new Map();
-    for (const [id, [label]] of Object.entries(filters)) {
+    for (const id of Object.keys(filters)) {
       const b = document.createElement("button");
       b.dataset.filter = id;
-      b.innerHTML = label + "<span></span>";
+      b.append(document.createTextNode(""), document.createElement("span"));
       b.onclick = () => {
         active = id;
         arrange();
       };
-      if (id === "news") b.title = "本次完成总数。原会话已读后，悬浮球角标减少，这里保留统计。";
-      if (id === "focus")
-        b.title = "按原会话提问、受阻提示或异常状态筛选。文字提示可能有误。";
-      if (id === "results")
-        b.title = "查看有链接的对话。点对话标题查看最近一轮。";
       tabs.append(b);
       buttons.set(id, b);
     }
+    function relabel() {
+      for (const [id, b] of buttons) b.firstChild.nodeValue = tr(filters[id][0]);
+      buttons.get("news").title = tr("本次完成总数。原会话已读后，悬浮球角标减少，这里保留统计。");
+      buttons.get("focus").title = tr("按原会话提问、受阻提示或异常状态筛选。文字提示可能有误。");
+      buttons.get("results").title = tr("查看有链接的对话。点对话标题查看最近一轮。");
+      for (const c of cards.values()) c.relabel();
+    }
+    relabel();
     function counters() {
       for (const [id, b] of buttons) {
         const n = id === "news"
@@ -113,10 +118,10 @@ const SessionHubBoard = (() => {
       if (rows.length) {
         empty.innerHTML =
           (active === "news" && !q
-            ? "本次启动后还没有完成的任务"
+            ? tr("本次启动后还没有完成的任务")
             : active === "focus" && !q
-              ? "暂时没有需要处理的对话"
-              : "没有符合条件的对话") + '<button class="btn">查看全部</button>';
+              ? tr("暂时没有需要处理的对话")
+              : tr("没有符合条件的对话")) + '<button class="btn">' + tr("查看全部") + '</button>';
         empty.querySelector("button").onclick = () => {
           active = "all";
           search.value = "";
@@ -125,16 +130,16 @@ const SessionHubBoard = (() => {
       } else {
         empty.innerHTML =
           icon("chat") +
-          "<div>选几个正在做的项目，一起看进展。</div>" +
-          btn("manage", "接入对话", "btn primary");
+          "<div>" + tr("选几个正在做的项目，一起看进展。") + "</div>" +
+          btn("manage", tr("接入对话"), "btn primary");
       }
     }
     async function submit(c) {
       if (!state || cards.get(c.id) !== c) return;
       const r = row(c.id);
       if (!r || c.sending || closed || !drafted(c.id)) return;
-      if (busy) return c.feedback("正在处理其他操作，请稍后再发。");
-      if (r.pending > 0) return c.feedback("已有消息排队，草稿已保留。");
+      if (busy) return c.feedback(tr("正在处理其他操作，请稍后再发。"));
+      if (r.pending > 0) return c.feedback(tr("已有消息排队，草稿已保留。"));
       const expected = r.context,
         body = c.box.value,
         host = c.editor.parentElement;
@@ -142,7 +147,7 @@ const SessionHubBoard = (() => {
         expected &&
         row(c.id)?.context === expected &&
         window.SessionHubReader.current(c.id, expected);
-      if (!current()) return c.feedback("对话已更新，请刷新后再发。");
+      if (!current()) return c.feedback(tr("对话已更新，请刷新后再发。"));
       c.sending = true;
       c.error = "";
       c.input.lock(true);
@@ -160,7 +165,7 @@ const SessionHubBoard = (() => {
           busy ||
           closed
         )
-          return c.feedback("未发送，草稿已保留。");
+          return c.feedback(tr("未发送，草稿已保留。"));
         const reply = await call("send", {
           ids: [c.id],
           body,
@@ -169,13 +174,13 @@ const SessionHubBoard = (() => {
         });
         if (cards.get(c.id) !== c) return;
         if (reply?.result !== "已入队")
-          return c.feedback(reply?.result || "未确认入队，请先查看原会话。");
+          return c.feedback(tr(reply?.result) || tr("未确认入队，请先查看原会话。"));
         if ($("#readerCompose").contains(c.editor)) window.SessionHubReader.close();
         c.box.value = "";
         c.input.clear();
         c.setOpen(false);
         arrange();
-        toast("已入队 · " + reply.title);
+        toast(tr("已入队") + " · " + reply.title);
       } catch (err) {
         if (cards.get(c.id) === c) c.feedback(err.message);
         call();
@@ -197,12 +202,12 @@ const SessionHubBoard = (() => {
         btn("keys", "", "threadBadge", id) +
         '</div><span class="workStatus"></span><time></time></div>' +
         '<div class="workContent">' +
-        '<div class="workPrompt"><span>你</span><p></p></div>' +
+        '<div class="workPrompt"><span>' + tr("你") + '</span><p></p></div>' +
         '<div class="workReply"><span></span><p></p></div>' +
         '<div class="workSignal" hidden><b></b><p></p></div>' +
-        '<div class="workRefs" hidden><span>链接</span><p></p></div></div>' +
+        '<div class="workRefs" hidden><span>' + tr("链接") + '</span><p></p></div></div>' +
         '<div class="workActions">' +
-        btn("history", "查看", "quietLink", id) +
+        btn("history", tr("查看"), "quietLink", id) +
         '<div class="grow"></div>' +
         '<small class="queued"></small>' +
         '<button class="replyToggle" aria-expanded="false"></button>' +
@@ -210,17 +215,17 @@ const SessionHubBoard = (() => {
         "</div>" +
         '<div class="cardEditor" hidden><div class="draft">' +
         '<textarea maxlength="6000" rows="3" autocomplete="off" ' +
-        'placeholder="输入回复，Enter 发送，Shift+Enter 换行"></textarea></div>' +
+        'placeholder="' + tr("输入回复，Enter 发送，Shift+Enter 换行") + '"></textarea></div>' +
         '<div class="pictures" hidden></div>' +
         '<div class="editFoot">' +
         '<input class="imagePicker" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>' +
-        '<button type="button" class="addPicture" title="添加图片，也可以粘贴或拖入" aria-label="添加图片">' +
+        '<button type="button" class="addPicture" title="' + tr("添加图片，也可以粘贴或拖入") + '" aria-label="' + tr("添加图片") + '">' +
         icon("image") +
         "</button>" +
         '<small class="draftState" role="status"></small>' +
         '<button type="button" class="btn primary sendDraft">' +
         icon("send") +
-        "发送</button></div></div>";
+        tr("发送") + "</button></div></div>";
       grid.append(el);
       const get = (s) => el.querySelector(s);
       const box = get("textarea"),
@@ -254,26 +259,26 @@ const SessionHubBoard = (() => {
         () => submit(c),
         c.feedback,
       );
-      get(".moreActions").title = "更多操作";
-      get(".moreActions").setAttribute("aria-label", "更多操作");
+      get(".moreActions").title = tr("更多操作");
+      get(".moreActions").setAttribute("aria-label", tr("更多操作"));
       function updateDraft() {
         const r = row(id);
         if (!r) return;
         const any = drafted(id);
         if (!any) c.editedAt = null;
         toggle.innerHTML = editor.hidden
-          ? icon("pen") + (any ? "继续草稿" : "回复")
-          : "收起";
+          ? icon("pen") + (any ? tr("继续草稿") : tr("回复"))
+          : tr("收起");
         toggle.setAttribute("aria-expanded", String(!editor.hidden));
         send.disabled = c.sending || !any || r.pending > 0;
         const status = c.input.loading
-          ? "正在读取图片…"
+          ? tr("正在读取图片…")
           : c.sending
-            ? "发送中…"
+            ? tr("发送中…")
             : r.pending > 0
-              ? "已有消息排队"
+              ? tr("已有消息排队")
               : any && c.editedAt !== r.context
-                ? "对话有更新"
+                ? tr("对话有更新")
                 : "";
         label.textContent = c.error || status;
         label.classList.toggle("bad", !!c.error);
@@ -290,6 +295,20 @@ const SessionHubBoard = (() => {
       send.onclick = () => submit(c);
       c.updateDraft = updateDraft;
       box.addEventListener("input", changed);
+      c.relabel = () => {
+        // Keep the editor node, IME, image objects and unsent text intact.
+        c.context = c.title = undefined;
+        get(".workPrompt span").textContent = tr("你");
+        get(".workRefs span").textContent = tr("链接");
+        get(".moreActions").title = tr("更多操作");
+        get(".moreActions").setAttribute("aria-label", tr("更多操作"));
+        box.placeholder = tr("输入回复，Enter 发送，Shift+Enter 换行");
+        const add = editor.querySelector(".addPicture");
+        add.title = tr("添加图片，也可以粘贴或拖入");
+        add.setAttribute("aria-label", tr("添加图片"));
+        send.lastChild.nodeValue = tr("发送");
+        c.input.relabel();
+      };
       c.update = (r, s) => {
         const binding = s.threadKeys?.[id],
           badge = get(".threadBadge");
@@ -297,24 +316,24 @@ const SessionHubBoard = (() => {
         if (binding) {
           badge.textContent = binding.combo;
           badge.title =
-            (binding.mode === "board" ? "看板最近对话" : "Codex 原会话") +
-            " · 修改快捷键";
+            (binding.mode === "board" ? tr("看板最近对话") : tr("Codex 原会话")) +
+            " · " + tr("修改快捷键");
           badge.setAttribute(
             "aria-label",
-            r.title + "，" + binding.combo + "，" + badge.title,
+            r.title + tr("，") + binding.combo + tr("，") + badge.title,
           );
         }
         if (c.title !== r.title) {
           get(".workIcon").innerHTML = tile(r);
           get(".cardName").textContent = r.title;
-          get(".cardName").title = r.title + " · 查看最近一轮";
-          box.setAttribute("aria-label", "回复 " + r.title);
+          get(".cardName").title = r.title + " · " + tr("查看最近一轮");
+          box.setAttribute("aria-label", tr("回复") + " " + r.title);
           c.title = r.title;
         }
         if (r.context !== c.context || c.context === undefined || c.activity !== r.activity) {
           c.activity = r.activity;
           get(".workStatus").innerHTML = r.activity
-            ? '<span class="pill activity">' + esc(r.activity) + "</span>"
+            ? '<span class="pill activity">' + esc(tr(r.activity)) + "</span>"
             : pill(r.status);
           get(".modelText").textContent = SessionHubRefs.model(r);
           get(".modelText").title = SessionHubRefs.describe(r);
@@ -322,9 +341,9 @@ const SessionHubBoard = (() => {
             SessionHubRefs.render(get(selector), text, r[field + "_refs"], id, {
               compact: true,
             });
-          show(".workPrompt p", "prompt", r.prompt || "未找到最近的指令");
+          show(".workPrompt p", "prompt", r.prompt || tr("未找到最近的指令"));
           get(".workReply span").textContent =
-            r.reply_kind === "progress" ? "进度" : "回复";
+            r.reply_kind === "progress" ? tr("进度") : tr("回复");
           const summary = r.preview || "",
             end = r.quote || "";
           const quoted = end && summary.trimEnd().endsWith(end);
@@ -335,24 +354,24 @@ const SessionHubBoard = (() => {
             (quoted
               ? summary.trimEnd().slice(0, -end.length).trimEnd()
               : summary) ||
-              (r.status === "running" ? "本轮还没有公开回复" : "暂无最近回复"),
+              (r.status === "running" ? tr("本轮还没有公开回复") : tr("暂无最近回复")),
           );
-          get('[data-a="history"].quietLink').title = "查看最近一轮";
+          get('[data-a="history"].quietLink').title = tr("查看最近一轮");
           get(".workRefs").hidden = !r.extra_refs?.length;
           SessionHubRefs.list(get(".workRefs p"), r.extra_refs, r.id);
           get(".workSignal").hidden = !r.quote;
           get(".workSignal b").textContent =
-            r.flag === "ask" ? "提问摘录" : "可能受阻";
+            r.flag === "ask" ? tr("提问摘录") : tr("可能受阻");
           show(".workSignal p", "quote", end);
-          get(".workSignal").title = "从最新消息中摘录，可能误判。";
+          get(".workSignal").title = tr("从最新消息中摘录，可能误判。");
           el.classList.toggle("attention", attention(r));
           c.context = r.context;
         }
         get("time").textContent = when(r.updated);
-        get("time").title = "本机记录最后更新于 " + time(r.updated, true);
-        get(".queued").textContent = r.pending > 0 ? "排队 " + r.pending : "";
+        get("time").title = tr("本机记录最后更新于") + " " + time(r.updated, true);
+        get(".queued").textContent = r.pending > 0 ? tr("排队") + " " + r.pending : "";
         const read = get('[data-a="history"].quietLink');
-        read.textContent = "查看";
+        read.textContent = tr("查看");
         read.classList.toggle("newLink", !!signals(r));
         el.classList.toggle("hasCompletions", !!signals(r));
         updateDraft();
@@ -422,7 +441,7 @@ const SessionHubBoard = (() => {
       buttons.get(id)?.focus({ preventScroll: true });
       buttons.get(id)?.click();
     }
-    return { sync, reset, reply, filter, borrow };
+    return { sync, reset, reply, filter, borrow, relabel };
   }
   return { mount, rank, plain, attention, completedTotal, signals };
 })();

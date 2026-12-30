@@ -2,9 +2,11 @@
 
 // Each editor owns its own attachments, including while borrowed by the reader.
 const SessionHubInput = (() => {
+  const tr = typeof module === "object" && module.exports
+    ? require("./i18n.js").tr : SessionHubLanguage.tr;
   const limit = 20 * 1024 * 1024;
   const types = ["image/png", "image/jpeg", "image/webp"];
-  const formatError = "请使用有效的 PNG、JPEG 或 WebP 图片。";
+  const formatError = () => tr("请使用有效的 PNG、JPEG 或 WebP 图片。");
   function plainEnter(e) {
     return (
       e.key === "Enter" &&
@@ -22,9 +24,9 @@ const SessionHubInput = (() => {
       files.length + count > 6 ||
       files.reduce((n, f) => n + f.size, bytes) > limit
     )
-      return "一次最多 6 张图片，合计不超过 20 MB。";
+      return tr("一次最多 6 张图片，合计不超过 20 MB。");
     return files.some((f) => !types.includes(f.type) || !f.size)
-      ? formatError
+      ? formatError()
       : "";
   }
   function mount(editor, box, changed, submit, feedback) {
@@ -46,7 +48,7 @@ const SessionHubInput = (() => {
           const remove = document.createElement("button");
           remove.type = "button";
           remove.textContent = "×";
-          remove.title = "移除第 " + (i + 1) + " 张图片";
+          remove.title = tr("移除第 {n} 张图片", { n: i + 1 });
           remove.setAttribute("aria-label", remove.title);
           remove.disabled = locked;
           remove.onclick = () => {
@@ -70,8 +72,9 @@ const SessionHubInput = (() => {
           item.reader = null;
           if (!entries.includes(item)) return resolve();
           const img = (item.img = new Image());
-          img.alt = "待发送图片";
-          img.title = file.name || "粘贴的图片";
+          img.alt = tr("待发送图片");
+          item.name = file.name;
+          img.title = item.name || tr("粘贴的图片");
           img.src = reader.result;
           img.decode().then(() => {
             if (entries.includes(item)) item.url = img.src;
@@ -106,7 +109,7 @@ const SessionHubInput = (() => {
           if (!ok) entries = entries.filter((item) => !batch.includes(item));
           display();
           changed();
-          if (!ok) feedback(formatError);
+          if (!ok) feedback(formatError());
           return ok;
         });
       for (const item of batch) item.ready = ready;
@@ -172,6 +175,14 @@ const SessionHubInput = (() => {
       },
       get loading() {
         return entries.some((i) => !i.url);
+      },
+      relabel() {
+        entries.forEach(({ img, name }) => {
+          if (!img) return;
+          img.alt = tr("待发送图片");
+          img.title = name || tr("粘贴的图片");
+        });
+        display();
       },
       lock(value) {
         locked = box.readOnly = add.disabled = picker.disabled = value;

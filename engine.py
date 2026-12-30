@@ -14,6 +14,7 @@ import account
 import activity
 import history
 import keymap
+import localization
 import notices
 import pictures
 import receipts
@@ -86,7 +87,8 @@ def enqueue(rpc, tid, body, images):
 class Engine:
     def __init__(self, folder, register=None, float_changed=None, notify=None, fullscreen=None):
         self.inbox = notices.Inbox(notify, fullscreen)
-        self.floating_view = switcher.View(enabled=True, compact=True)
+        self.language = localization.Language.read(folder)
+        self.floating_view = switcher.View(enabled=True, compact=True, language=self.language)
         self.float_changed = float_changed
         self.folder = Path(folder)
         self.links = references.LinkPass()
@@ -124,11 +126,25 @@ class Engine:
         # The tray reads only this immutable value. It must never take the
         # engine lock while an HWND registration is pending on its thread.
         view = switcher.project(self.identity, self.profile, self.catalog, self.rows,
-                                self.problem if self.identity else self.error)
+                                self.problem if self.identity else self.error, self.language)
         if view != self.floating_view:
             self.floating_view = view
             if self.float_changed:
                 self.float_changed()
+
+    def set_language(self, mode):
+        """Local UI setting, independent of login, notification rules and conversation revisions."""
+        with self.lock:
+            require(not self.stop.is_set() and mode in localization.MODES, "请选择界面语言。")
+            selected = localization.Language.resolve(mode)
+            if selected != self.language:
+                try:
+                    selected.save(self.folder)
+                except OSError:
+                    raise Invalid("无法保存语言设置，原设置已保留。") from None
+                self.language = selected
+                self.publish_floating()
+            return self.language.info()
 
     def set_floating(self, owner, **changes):
         with self.lock:
@@ -490,7 +506,8 @@ class Engine:
         if not parts:
             parts.append(("暂无公开回复，可以在下方输入消息。", False))
         sections = []
-        text, refs, _ = references.orb_text(parts, current.get("cwd", ""), sections=sections)
+        text, refs, _ = references.orb_text(parts, current.get("cwd", ""), sections=sections,
+                                            translate=self.language)
         text, refs, styles = typography.orb(text, refs, sections)
         with self.lock:
             permitted()

@@ -16,18 +16,24 @@
 | 悬浮球与对话框 | [switcher.py](switcher.py)、[floatwindow.py](floatwindow.py)、[floatpaint.py](floatpaint.py)、[popups.py](popups.py) | [布局](tests/test_switcher.py)、[窗口](tests/test_floatwindow.py) |
 | 消息排版与链接 | [typography.py](typography.py)、[nativereader.py](nativereader.py)、[references.py](references.py)、[web/reader.js](web/reader.js) | [排版](tests/test_typography.py)、[点击](tests/test_nativereader.py)、[目标校验](tests/test_references.py) |
 | 对话归属与读取 | [account.py](account.py)、[threads.py](threads.py)、[history.py](history.py)、[rounds.py](rounds.py) | [身份核验](tests/test_account.py)、[轮次读取](tests/test_threads.py) |
-| 本机看板、图片与快捷键 | [app.py](app.py)、[web/](web/)、[pictures.py](pictures.py)、[keymap.py](keymap.py) | [本机服务](tests/test_http.py)、[图片](tests/test_pictures.py)、[快捷键](tests/test_shortcuts.js) |
+| 本机看板、图片与快捷键 | [app.py](app.py)、[web/](web/)、[pictures.py](pictures.py)、[keymap.py](keymap.py) | [本机服务](tests/test_http.py)、[图片](tests/test_pictures.py)、[快捷键](tests/test_shortcuts.js tests/test_language.js) |
 | 回复入队 | [engine.py](engine.py) 的 `quick_send`、`transaction` 和 `deliver` | [模拟队列与账号切换](tests/test_engine.py) |
+
+## 界面翻译 / Interface text
+
+中文界面文案用作源键，英文对照集中在 [web/en.json](web/en.json)。本地窗口通过 [localization.py](localization.py) 读取同一份词表，看板通过 [web/i18n.js](web/i18n.js) 使用它。新增文案时保留具名占位符，仅翻译程序提供的界面标签。不要将对话、草稿、文件名、网址或令牌作为翻译键。设置值和程序内部状态保持稳定。
+
+The Chinese interface labels are source keys. Add their English text to [web/en.json](web/en.json) and keep named placeholders intact. Translate only app-owned labels. Leave message text, user-provided names, links and protocol values untouched. Verify both language choices with sample data, including narrow windows and a draft with an attachment.
 
 ## 本地验证
 
-在 Windows 上打开仓库根目录。运行程序只依赖 Python 标准库。前端测试还需要能运行 `node --test` 的 Node.js。1.20.0 本地验证环境为 Windows 11、Python 3.13.5、Node.js 24.21.0、Codex CLI 0.180.0-alpha.5.1。
+在 Windows 上打开仓库根目录。运行程序只依赖 Python 标准库。前端测试还需要能运行 `node --test` 的 Node.js。1.21.0 本地验证环境为 Windows 11、Python 3.13.5、Node.js 24.21.0、Codex CLI 0.180.0-alpha.5.1。
 
 先跑不依赖真实账号的测试。使用合成消息、临时目录和模拟队列，部分用例会创建隐藏的 Windows 控件或使用本机回环端口。
 
 ```powershell
 python -X utf8 -B -m unittest discover -s tests
-node --test tests/test_board.js tests/test_input.js tests/test_shortcuts.js
+node --test tests/test_board.js tests/test_input.js tests/test_shortcuts.js tests/test_language.js
 ```
 
 只改提醒逻辑时，可先运行单个测试文件。

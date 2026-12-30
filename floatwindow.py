@@ -130,6 +130,8 @@ class Panel:
                     self.engine.open_request(owner, data["key"])
                 elif action == "clearCount":
                     self.engine.clear_completed(owner)
+                elif action == "language":
+                    self.engine.set_language(data["mode"])
                 elif action == "option":
                     self.engine.orb_option(owner, **data)
                 else:
@@ -140,7 +142,7 @@ class Panel:
             tray.post_notice("applied", (owner, action, data, ok))
 
     def _submit(self, action="window", **data):
-        if not self.view.owner:
+        if not self.view.owner and action != "language":
             return
         if self.jobs is None:
             self.jobs = queue.SimpleQueue()
@@ -304,6 +306,12 @@ class Panel:
             self.chat.finish(*data)
         elif kind == "applied":
             owner, action, values, ok = data
+            if action == "language":
+                self.saving.discard("language")
+                if not ok:
+                    self.warn("未能保存设置")
+                self.redraw()
+                return
             if owner != self.view.owner:
                 return
             if action == "option":
@@ -431,6 +439,9 @@ class Panel:
                 work, scale = self.resize.work, self.resize.scale
             else:
                 work, scale = self.monitor(position)
+            if self.mode == "settings":
+                # Keep language and quit controls reachable on short, high-DPI displays.
+                scale = min(scale, (work[3] - work[1]) / PAGES["settings"][1])
             self.work, self.scale = work, scale
             self.available = int((work[3] - work[1]) / scale)
             chat = self.mode == "chat"
@@ -488,7 +499,7 @@ class Panel:
         if not self.hwnd:
             self.g, self.dpi = native(self.u)
             # WS_EX_TOPMOST | TOOLWINDOW | NOACTIVATE. Child EDITs are clipped.
-            self.hwnd = self.u.CreateWindowExW(0x08000088, self.name, "Codex SessionHub · 悬浮球",
+            self.hwnd = self.u.CreateWindowExW(0x08000088, self.name, value.language("Codex SessionHub · 悬浮球"),
                 0x82000000, 0, 0, 1, 1, None, None, self.module, None)
             if not self.hwnd:
                 raise OSError("无法创建悬浮球")
@@ -498,6 +509,10 @@ class Panel:
             self._bounds(value.position, 0)
             self.u.ShowWindow(self.hwnd, 4)
             return
+        if value.language != old.language:
+            self.u.SetWindowTextW(self.hwnd, value.language("Codex SessionHub · 悬浮球"))
+            if self.mode == "chat":
+                self.chat.relabel()
         if self.dragged:
             return
         if not changed and value.position != old.position:
@@ -643,6 +658,12 @@ class Panel:
             self.open_notice(self.alert[0])
         elif self.mode == "chat":
             self.chat.click(target)
+        elif self.mode == "settings" and target.startswith("language:"):
+            mode = target.partition(":")[2]
+            if "language" not in self.saving and mode != self.view.language.mode:
+                self.saving.add("language")
+                self._submit("language", mode=mode)
+                self.redraw()
         elif self.mode == "settings" and target == "clearCount":
             if self.view.owner and (self.view.total or self.view.completed):
                 self._submit("clearCount")

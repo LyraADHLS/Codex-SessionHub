@@ -6,6 +6,7 @@ import time
 
 from floatpaint import bind
 import pictures
+import localization
 
 
 class _OpenFile(C.Structure):
@@ -21,12 +22,12 @@ class _OpenFile(C.Structure):
         ("dwReserved", W.DWORD), ("FlagsEx", W.DWORD)]
 
 
-def choose(hwnd):
+def choose(hwnd, tr=localization.DEFAULT):
     dialog = C.WinDLL("comdlg32")
     bind(dialog.GetOpenFileNameW, W.BOOL, C.POINTER(_OpenFile))
     buf = C.create_unicode_buffer(32768)
     params = _OpenFile(lStructSize=C.sizeof(_OpenFile), hwndOwner=hwnd,
-                       lpstrTitle="添加图片", lpstrFilter="图片\0*.png;*.jpg;*.jpeg;*.webp\0\0",
+                       lpstrTitle=tr("添加图片"), lpstrFilter=tr("图片") + "\0*.png;*.jpg;*.jpeg;*.webp\0\0",
                        lpstrFile=C.cast(buf, W.LPWSTR), nMaxFile=len(buf), nFilterIndex=1,
                        Flags=0x80000 | 0x1000 | 0x800 | 0x200 | 0x8 | 0x4)
     if not dialog.GetOpenFileNameW(C.byref(params)):

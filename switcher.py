@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 
 import activity
+import localization
 
 DEFAULTS = dict(enabled=True, compact=True, position=None, chatSize=None)
 WIDTH, HEADER, ROW, FOOTER = 248, 48, 44, 36
@@ -12,7 +13,9 @@ OPTIONS = (("enabled", "任务提醒"), ("progress", "实时进度提醒"),
            ("preview", "显示消息摘要"), ("sound", "播放提示音"),
            ("updates", "提问与异常"), ("quiet", "只亮灯"))
 OPTIONS_TOP, OPTION_HEIGHT = 53, 36
-OPTIONS_END = OPTIONS_TOP + len(OPTIONS) * OPTION_HEIGHT
+LANGUAGE_TOP = OPTIONS_TOP + len(OPTIONS) * OPTION_HEIGHT
+LANGUAGE_BUTTONS = (("auto", 14, 65), ("zh-CN", 81, 84), ("en", 167, 67))
+OPTIONS_END = LANGUAGE_TOP + 48
 QUIET_LABELS = {"auto": "全屏时", "always": "始终", "never": "关闭"}
 CHAT_MIN = (356, 360)
 CHAT_DEFAULT = (540, 588)
@@ -62,6 +65,7 @@ class View:
     chat_size: tuple = ()
     total: int = 0
     waiting: bool = False
+    language: localization.Language = localization.DEFAULT
 
     @property
     def completed(self):
@@ -73,10 +77,10 @@ class View:
         return self.counts[1] if self.counts else sum(item.status == "running" for item in self.items)
 
 
-def project(identity, profile, catalog, rows, problem=""):
+def project(identity, profile, catalog, rows, problem="", language=localization.DEFAULT):
     """Keep message bodies, paths, rule text and authentication data out of the panel."""
     if not identity:
-        return View(enabled=True, compact=True, problem=bool(problem))
+        return View(enabled=True, compact=True, problem=bool(problem), language=language)
     owner = identity["id"]
     prefs = profile["floating"]
     chat_size = tuple(prefs.get("chatSize") or ())
@@ -93,7 +97,7 @@ def project(identity, profile, catalog, rows, problem=""):
         running = sum(row.get("status") == "running" for row in rows.values())
         return View(owner, True, True, tuple(prefs["position"] or ()),
                     problem=bool(problem), counts=(completed, running), options=options,
-                    chat_size=chat_size, total=total, waiting=waiting)
+                    chat_size=chat_size, total=total, waiting=waiting, language=language)
     # Dashboard order is stable while replies stream in. Untracked chats stay
     # reachable without adding them to the dashboard or inspecting their logs.
     order = [tid for tid in profile["ids"] if tid in catalog]
@@ -109,7 +113,7 @@ def project(identity, profile, catalog, rows, problem=""):
         name = meta["title"]
         if titles[name] > 1:
             name = tid[-6:] + " · " + name
-        model = (row.get("model") or meta.get("model") or "模型未记录")
+        model = (row.get("model") or meta.get("model") or "")
         model = model.replace("gpt-", "GPT-").replace("-astra", " Astra")
         binding = profile["threadKeys"].get(tid, {})
         combo = binding.get("combo", "") if binding.get("mode") == "codex" else ""
@@ -119,7 +123,7 @@ def project(identity, profile, catalog, rows, problem=""):
         items.append(Item(tid, name, model, combo, status, int(row.get("signals", row.get("completed", 0))),
                           row.get("context", ""), row.get("activity", "")))
     return View(owner, True, prefs["compact"], tuple(prefs["position"] or ()),
-                tuple(items), bool(problem), options=options, chat_size=chat_size, total=total, waiting=waiting)
+                tuple(items), bool(problem), options=options, chat_size=chat_size, total=total, waiting=waiting, language=language)
 
 
 def fit_chat(size, work, scale):
@@ -249,7 +253,11 @@ class Layout:
                     if 126 <= x < WIDTH - 14:
                         return "quit"
                 return ""
-            if OPTIONS_TOP <= y < OPTIONS_END and self.view.owner:
+            if LANGUAGE_TOP + 7 <= y < LANGUAGE_TOP + 40:
+                for mode, left, width in LANGUAGE_BUTTONS:
+                    if left <= x < left + width:
+                        return "language:" + mode
+            if OPTIONS_TOP <= y < LANGUAGE_TOP and self.view.owner:
                 index = int((y - OPTIONS_TOP) // OPTION_HEIGHT)
                 if index and self.view.options and not self.view.options[0]:
                     return ""

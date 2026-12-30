@@ -8,6 +8,7 @@ from collections import deque
 from ctypes import wintypes as W
 
 import keymap
+import localization
 
 
 _lock = threading.Lock()
@@ -94,11 +95,11 @@ def _checked(value):
     return value
 
 
-def _menu(user, hwnd):
+def _menu(user, hwnd, tr=localization.DEFAULT):
     menu = _checked(user.CreatePopupMenu())
     try:
-        _checked(user.AppendMenuW(menu, 0, 1, "唤起悬浮球"))
-        _checked(user.AppendMenuW(menu, 0, 3, "设置…"))
+        _checked(user.AppendMenuW(menu, 0, 1, tr("唤起悬浮球")))
+        _checked(user.AppendMenuW(menu, 0, 3, tr("设置…")))
         point = W.POINT()
         _checked(user.GetCursorPos(C.byref(point)))
         user.SetForegroundWindow(hwnd)
@@ -212,8 +213,12 @@ def _pump(open_ui, context, path):
             ("menu", W.LPCWSTR), ("name", W.LPCWSTR)
         ]
 
+    def language():
+        return panel.engine.floating_view.language if panel else localization.DEFAULT
+
+    tip = "Codex SessionHub · 双击唤起悬浮球，右键打开设置"
     data = _Icon(cbSize=C.sizeof(_Icon), uID=1, uFlags=7,
-                 uCallbackMessage=_TRAY, szTip="Codex SessionHub · 双击唤起悬浮球，右键打开设置")
+                 uCallbackMessage=_TRAY, szTip=language()(tip))
     exit_requested = False
     restoring = False
     registered = {}
@@ -261,6 +266,10 @@ def _pump(open_ui, context, path):
                 return 0
             if msg == _FLOAT and panel and not context["closing"]:
                 panel.refresh()
+                label = language()(tip)
+                if data.szTip != label:
+                    data.szTip = label
+                    notify(_MODIFY, C.byref(data))
                 return 0
             if msg == _BIND:
                 change = context.pop("pending", None)
@@ -278,7 +287,7 @@ def _pump(open_ui, context, path):
                     break
                 return 0
             if msg == _TRAY and w == 1 and not context["closing"]:
-                action = 1 if l == _DBLCLICK else _menu(user, hwnd) if l == _RIGHTUP else 0
+                action = 1 if l == _DBLCLICK else _menu(user, hwnd, language()) if l == _RIGHTUP else 0
                 if action == 1 and panel:
                     panel.reveal()
                 elif action == 3 and panel:

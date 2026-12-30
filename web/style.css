@@ -222,6 +222,17 @@ aside button.active {
   height: 35px;
   flex-shrink: 0;
 }
+:lang(en) #identity {
+  gap: 6px;
+  padding-inline: 4px;
+  font-size: 13px;
+}
+:lang(en) #identity .grow {
+  display: none;
+}
+:lang(en) #identity > svg {
+  margin-left: auto;
+}
 #identity small {
   display: block;
   font-size: 11px;
@@ -572,6 +583,14 @@ dialog::backdrop {
 .item .grow small {
   display: block;
 }
+.languageRow select {
+  min-width: 125px;
+  cursor: pointer;
+}
+.languageRow small {
+  color: #72819d;
+  margin-top: 3px;
+}
 .actions {
   display: flex;
   justify-content: flex-end;
@@ -676,10 +695,18 @@ dialog::backdrop {
     display: flex;
     z-index: 3;
     width: 210px;
-    box-shadow: 0 5px 25px #252f4720;
+    box-shadow: 8px 0 28px #26334a21;
   }
   body.compact main {
-    margin-left: 210px;
+    margin-left: 0;
+  }
+  body.compact header [data-a="collapse"] {
+    position: fixed;
+    z-index: 4;
+    left: 216px;
+    border-radius: 8px;
+    background: white;
+    box-shadow: 0 2px 10px #26334a24;
   }
   header {
     padding: 0 14px;

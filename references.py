@@ -183,7 +183,7 @@ def after_preview(text, cwd, limit):
     return list(itertools.islice((ref for ref in refs if ref["end"] > boundary), 12))
 
 
-def orb_text(parts, cwd, limit=24000, *, sections=None):
+def orb_text(parts, cwd, limit=24000, *, sections=None, translate=str):
     """Return plain labels and matching RichEdit ranges for the visible tail only.
 
     Offsets here and in references() count UTF-16 units. RichEdit stores one
@@ -200,7 +200,7 @@ def orb_text(parts, cwd, limit=24000, *, sections=None):
         out.extend(s.encode("utf-16-le", "surrogatepass"))
 
     if clipped:
-        append("较长内容已省略，请到原会话查看。\n\n")
+        append(translate("较长内容已省略，请到原会话查看。") + "\n\n")
     for i, (part, cut) in enumerate(parts):
         if i:
             append("\n\n"[max(skip, 0):])

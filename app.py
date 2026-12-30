@@ -16,11 +16,13 @@ import displaymode
 import nativereader
 import popups
 import pictures
+import localization
 from engine import Engine, Invalid
 
 ROOT = Path(__file__).resolve().parent
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/style.css": ("style.css", "text/css; charset=utf-8"),
+          "/i18n.js": ("i18n.js", "text/javascript; charset=utf-8"),
           "/ui.js": ("ui.js", "text/javascript; charset=utf-8"),
           "/input.js": ("input.js", "text/javascript; charset=utf-8"),
           "/input.css": ("input.css", "text/css; charset=utf-8"),
@@ -40,7 +42,20 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def language(self):
+        choice = getattr(self.server.engine, "language", None)
+        return choice if isinstance(choice, localization.Language) else localization.DEFAULT
+
     def reply(self, code, payload, mime="application/json; charset=utf-8"):
+        if isinstance(payload, dict):
+            if "state" in payload:
+                language = self.language()
+                payload["language"] = language.info()
+                state = payload["state"]
+                if isinstance(state, dict) and state.get("keyError"):
+                    state["keyError"] = language.feedback(state["keyError"])
+            if "message" in payload:
+                payload["message"] = self.language().feedback(payload["message"])
         if not isinstance(payload, bytes):
             payload = json.dumps(payload, ensure_ascii=True).encode()
         self.send_response(code)
@@ -59,7 +74,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != self.server.authority or self.path not in STATIC:
             return self.reply(404, {})
         name, mime = STATIC[self.path]
-        self.reply(200, (ROOT / "web" / name).read_bytes(), mime)
+        body = (ROOT / "web" / name).read_bytes()
+        if name == "i18n.js":
+            # Bootstrap synchronously so static labels are ready before the first render.
+            args = json.dumps([localization.EN, self.language().info()], ensure_ascii=True)
+            body += ("\nSessionHubLanguage.init(..." + args + ");\n").encode("ascii")
+        self.reply(200, body, mime)
 
     def do_POST(self):
         server = self.server
@@ -88,6 +108,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200, {"closed": server.engine.stop.wait(25)})
                 finally:
                     server.watchers.release()
+            if action == "language":
+                setting = server.engine.set_language(data.get("language"))
+                return self.reply(200, {"language": setting})
             if action == "notice":
                 return self.reply(200, {"message": server.engine.notification_action(data)})
             if action == "keyCapture":
@@ -113,8 +136,13 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             self.reply(500, {"message": "本地请求未完成，请查看 Codex 原会话。"})
 
+class DashboardServer(ThreadingHTTPServer):
+    # Chromium may request all local styles and scripts in a single burst.
+    request_queue_size = 32
+
+
 def make_server(engine):
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = DashboardServer(("127.0.0.1", 0), Handler)
     server.authority = f"127.0.0.1:{server.server_port}"
     server.engine = engine
     server.key = secrets.token_urlsafe(32)
@@ -138,7 +166,7 @@ def restore_panel():
         buffer = ctypes.create_unicode_buffer(128)
         if u.IsWindowVisible(hwnd) and u.GetClassNameW(hwnd, buffer, len(buffer)):
             if buffer.value == "Chrome_WidgetWin_1" and u.GetWindowTextW(hwnd, buffer, len(buffer)):
-                if buffer.value.startswith("Codex SessionHub · 会话中枢"):
+                if buffer.value.startswith(("Codex SessionHub · 会话中枢", "Codex SessionHub · Dashboard")):
                     windows.append(hwnd)
                     return False
         return True
@@ -239,7 +267,8 @@ def main():
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError:
             if not tray.request_existing():
-                ctypes.windll.user32.MessageBoxW(None, "Codex SessionHub 正在启动。请从托盘图标打开。", "Codex SessionHub", 64)
+                tr = localization.Language.read(folder / "profiles")
+                ctypes.windll.user32.MessageBoxW(None, tr("Codex SessionHub 正在启动。请从托盘图标打开。"), "Codex SessionHub", 64)
             return
         engine = Engine(folder / "profiles", register=tray.bind_hotkeys,
                         float_changed=tray.refresh_floating, notify=tray.post_notice,
@@ -266,6 +295,7 @@ if __name__ == "__main__":
         if sys.argv[1:] == ["--check"]:
             raise SystemExit(2)
         if sys.platform == "win32":
-            ctypes.windll.user32.MessageBoxW(None, "Codex SessionHub 未能启动，请检查本机数据目录和 Windows 托盘。", "Codex SessionHub", 16)
+            tr = localization.Language.read(Path(os.environ["LOCALAPPDATA"]) / "CodexSessionHub" / "profiles")
+            ctypes.windll.user32.MessageBoxW(None, tr("Codex SessionHub 未能启动，请检查本机数据目录和 Windows 托盘。"), "Codex SessionHub", 16)
         else:
             raise

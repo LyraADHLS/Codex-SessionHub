@@ -3,6 +3,7 @@
 No input is interpreted as HTML, RTF or a destination. A link run can only
 refer to a previously parsed and validated reference by its index.
 """
+from bisect import bisect_right
 import re
 import unicodedata
 
@@ -273,3 +274,39 @@ def orb(text, refs, sections):
         important = {"user", "assistant", "progress", "notice", "heading", "title", "headrow"}
         styles = [run for run in styles if run[2] in important]
     return "".join(out), targets, (styles[-_LIMIT:], paragraphs[-_LIMIT:])
+
+
+def localize_labels(text, refs, styles, language):
+    """Relabel only tagged UI headings. RichEdit and link spans use UTF-16 offsets."""
+    if not styles or language.locale == "zh-CN":
+        return text, refs, styles
+    raw = text.encode("utf-16-le", "surrogatepass")
+    runs, paragraphs = styles
+    chunks, ends, offsets = [], [], [0]
+    last = 0
+    for a, b, kind in runs:
+        if kind not in ("user", "progress", "notice"):
+            continue
+        label = raw[2*a:2*b].decode("utf-16-le", "surrogatepass")
+        if kind == "notice" and label.startswith("提醒 · "):
+            value = language("提醒 · {kind}", kind=language(label[5:]))
+        elif label in ("你", "进度", "你 · 已入队"):
+            value = language(label)
+        else:
+            continue
+        chunks.extend((raw[2*last:2*a], value.encode("utf-16-le")))
+        ends.append(b)
+        offsets.append(offsets[-1] + units(value) - (b-a))
+        last = b
+    if not ends:
+        return text, refs, styles
+    chunks.append(raw[2*last:])
+
+    def shifted(pos):
+        return pos + offsets[bisect_right(ends, pos)]
+
+    links = [dict(r, start=shifted(r["start"]), end=shifted(r["end"])) for r in refs]
+    ranges = [(shifted(a), shifted(b), kind) for a, b, kind in runs]
+    blocks = [(shifted(a), gap, left, hanging, tabs, kind, *map(shifted, end))
+              for a, gap, left, hanging, tabs, kind, *end in paragraphs]
+    return b"".join(chunks).decode("utf-16-le", "surrogatepass"), links, (ranges, blocks)

@@ -54,7 +54,7 @@ window.SessionHubReader = (() => {
     const changed =
       !view.before && r && view.context && r.context !== view.context;
     ui("Refresh").hidden = !(changed || view.newer);
-    ui("Refresh").textContent = "有新消息 · 刷新";
+    ui("Refresh").textContent = tr("有新消息 · 刷新");
   }
   function node(tag, cls, text = "") {
     const el = document.createElement(tag);
@@ -66,7 +66,7 @@ window.SessionHubReader = (() => {
     const d = new Date(value);
     if (!value || isNaN(+d)) return "";
     const today = d.toDateString() === new Date().toDateString();
-    return d.toLocaleString("zh-CN", {
+    return d.toLocaleString(SessionHubLanguage.locale, {
       ...(today ? {} : { month: "2-digit", day: "2-digit" }),
       hour: "2-digit",
       minute: "2-digit",
@@ -105,11 +105,11 @@ window.SessionHubReader = (() => {
       } else if (kind === "table") {
         const table = node("table", ""), head = table.createTHead(), rows = table.createTBody();
         runs.forEach((row, index) => {
-          const tr = (index ? rows : head).insertRow();
+          const tableRow = (index ? rows : head).insertRow();
           for (const cell of row) {
             const td = node(index ? "td" : "th", "");
             fill(td, cell);
-            tr.append(td);
+            tableRow.append(td);
           }
         });
         line.append(table);
@@ -121,9 +121,10 @@ window.SessionHubReader = (() => {
     const card = node("article", "entry " + m.role),
       meta = node("div", "entryMeta");
     meta.append(
-      node("b", "", names[m.role]),
+      node("b", "", tr(names[m.role])),
       node("time", "", timeLabel(m.at)),
     );
+    meta.querySelector("time").dataset.at = m.at || "";
     const body = node("div", "entryBody");
     if (m.blocks?.length) richText(body, m);
     else SessionHubRefs.render(body, m.text, m.refs, view.id);
@@ -137,7 +138,8 @@ window.SessionHubReader = (() => {
       if (!pending.length) return;
       const group = node("details", "progressGroup"),
         items = pending;
-      group.append(node("summary", "", "查看 " + items.length + " 条进度"));
+      group.append(node("summary", "", tr("查看 {n} 条进度", { n: items.length })));
+      group.dataset.count = items.length;
       group.ontoggle = () => {
         if (group.open && group.childElementCount === 1 && group.isConnected)
           group.append(...items.map(message));
@@ -155,7 +157,7 @@ window.SessionHubReader = (() => {
     }
     fold();
     if (!messages.length)
-      fragment.append(node("div", "empty", "这一轮还没有可显示的消息。"));
+      fragment.append(node("div", "empty", tr("这一轮还没有可显示的消息。")));
     list.replaceChildren(fragment);
     scroller.scrollTop = 0;
     if (scroller.scrollHeight > scroller.clientHeight) {
@@ -177,7 +179,7 @@ window.SessionHubReader = (() => {
     view.before = before;
     for (const name of ["Earlier", "Refresh", "Latest"])
       ui(name).hidden = true;
-    ui("Meta").textContent = before ? "正在读取上一轮…" : "正在读取最近一轮…";
+    ui("Meta").textContent = before ? tr("正在读取上一轮…") : tr("正在读取最近一轮…");
     list.replaceChildren();
     scroller.scrollTop = 0;
     compose.hidden = !!before || !view.restore;
@@ -198,20 +200,21 @@ window.SessionHubReader = (() => {
       const data = await response.json();
       if (request !== req || !dialog.open) return;
       if (!response.ok || !Array.isArray(data.messages))
-        throw new Error(data.message || "暂时无法读取对话。");
+        throw new Error(data.message || tr("暂时无法读取对话。"));
       view.start = data.start;
       view.newer = !!data.newer || !!data.partial;
       view.context = data.context || row(view.id)?.context;
       view.ready = true;
+      view.earlier = !!data.earlier;
       ui("Earlier").hidden = !data.earlier;
       ui("Meta").textContent = before
-        ? "历史消息"
+        ? tr("历史消息")
         : data.earlier
           ? ""
-          : "最近一轮";
+          : tr("最近一轮");
       ui("Latest").hidden = !before;
       if (data.clipped || data.skipped)
-        note = "本轮有部分内容未显示，可打开原会话查看。";
+        note = tr("本轮有部分内容未显示，可打开原会话查看。");
       showNote(note);
       render(data.messages);
       compose.inert = false;
@@ -220,14 +223,14 @@ window.SessionHubReader = (() => {
       if (request !== req || req.signal.aborted) return;
       ui("Meta").textContent = "";
       ui("Refresh").hidden = false;
-      ui("Refresh").textContent = "重试";
+      ui("Refresh").textContent = tr("重试");
       ui("Latest").hidden = !before;
       list.replaceChildren(
         node(
           "div",
           "empty",
           err instanceof TypeError
-            ? "连接已断开，请从托盘打开 Codex SessionHub。"
+            ? tr("连接已断开，请从托盘打开 Codex SessionHub。")
             : err.message,
         ),
       );
@@ -240,7 +243,7 @@ window.SessionHubReader = (() => {
   }
   function open(id) {
     const r = state.catalog.find((item) => item.id === id);
-    if (!r) return toast("对话暂不可用，请刷新列表");
+    if (!r) return toast(tr("对话暂不可用，请刷新列表"));
     release();
     view = { id, owner: state.account.id };
     if (row(id) && !modal.open) view.restore = board.borrow(id, compose);
@@ -248,6 +251,30 @@ window.SessionHubReader = (() => {
     sync(state);
     if (!dialog.open) dialog.showModal();
     load();
+  }
+  function relabel() {
+    if (!view) return;
+    if (request) {
+      ui("Meta").textContent = view.before ? tr("正在读取上一轮…") : tr("正在读取最近一轮…");
+      return;
+    }
+    if (!view.ready) {
+      ui("Refresh").textContent = tr("重试");
+      return;
+    }
+    ui("Meta").textContent = view.before ? tr("历史消息") : view.earlier ? "" : tr("最近一轮");
+    if (note) showNote(note = tr("本轮有部分内容未显示，可打开原会话查看。"));
+    for (const card of list.querySelectorAll(".entry")) {
+      const role = Object.keys(names).find((name) => card.classList.contains(name));
+      if (role) card.querySelector(".entryMeta b").textContent = tr(names[role]);
+      const stamp = card.querySelector(".entryMeta time");
+      stamp.textContent = timeLabel(stamp.dataset.at);
+    }
+    for (const group of list.querySelectorAll(".progressGroup")) {
+      group.querySelector("summary").textContent = tr("查看 {n} 条进度", { n: group.dataset.count });
+    }
+    const empty = list.querySelector(".empty");
+    if (empty) empty.textContent = tr("这一轮还没有可显示的消息。");
   }
   function refresh() {
     if (view) load(view.before);
@@ -271,5 +298,5 @@ window.SessionHubReader = (() => {
   ui("Earlier").onclick = () => view?.start && load(view.start);
   ui("Latest").onclick = () => load();
   ui("Refresh").onclick = refresh;
-  return { open, close, feedback, sync, refresh, current };
+  return { open, close, feedback, sync, refresh, current, relabel };
 })();

@@ -20,4 +20,4 @@ jobs:
       - run: node --check web/references.js
       - run: node --check web/shortcuts.js
       - run: node --check web/input.js
-      - run: node --test tests/test_input.js tests/test_board.js tests/test_shortcuts.js
+      - run: node --test tests/test_input.js tests/test_board.js tests/test_shortcuts.js tests/test_language.js

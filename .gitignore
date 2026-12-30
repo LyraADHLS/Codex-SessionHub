@@ -10,6 +10,7 @@ dist/
 *.sqlite*
 *.jsonl
 *.json
+!/web/en.json
 profiles/
 sessions/
 .codex/
