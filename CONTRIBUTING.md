@@ -51,12 +51,12 @@ python -X utf8 -B app.py --check
 
 ## 自行构建 Windows EXE
 
-以下步骤仅用于本地构建。Python 虚拟环境和打包工具无需提交到仓库。
+以下步骤仅用于本地构建。Python 虚拟环境和打包工具无需提交到仓库。建议在干净的 PowerShell 环境中构建。请核对 `build/CodexSessionHub/Analysis-00.toc`，确认所用 DLL 和 Python 扩展来自预期的运行环境，避免打包其他软件添加到 `PATH` 的同名文件。
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
-.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --onefile --windowed --name CodexSessionHub --icon sessionhub.ico --version-file version.txt --add-data "web;web" --add-data "art;art" --add-data "sessionhub.ico;." app.py
+.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --noupx --onefile --windowed --name CodexSessionHub --icon sessionhub.ico --version-file version.txt --add-data "web;web" --add-data "art;art" --add-data "sessionhub.ico;." app.py
 ```
 
 输出文件为 `dist\CodexSessionHub.exe`。计划发布二进制包时另行查看[发布清单](docs/RELEASE.md)。

@@ -1,75 +1,129 @@
 # Codex SessionHub
 
-**用一个 Windows 悬浮球，跟进多个 Codex 长任务。** 收起时能看到运行状态、提问提示和待查看的完成数，展开就能看最近一轮、点开文件、回复文字或截图。
+**尚在开发中 · Under active development**　|　Windows x64　|　1.20.0 Preview 1
 
-A lightweight Windows companion for Codex. Track several local sessions, skip alerts already read in Codex, and reply from a floating panel.
+[简体中文](#简体中文) · [English](#english) · [预览版下载 / Releases](https://github.com/LyraADHLS/Codex-SessionHub/releases) · [更新说明 / Release notes](docs/releases/v1.20.0-preview.1.md)
 
-[使用手册](docs/GUIDE.md) · [参与开发](CONTRIBUTING.md) · [跨设备协作提案](#跨设备协作提案) · [安全反馈](SECURITY.md) · [版本记录](docs/RELEASE.md)
+**一个悬浮球，跟进多个 Codex 会话。** 一眼看清哪些任务已完成、哪些对话有新提问，方便时再回复。
+
+**One floating orb for your Codex sessions.** See which tasks finished and which sessions have a question. Reply when it suits you.
 
 <p align="center">
-  <a href="docs/floating.png"><img src="docs/floating.png" alt="悬浮球展开后的对话列表，显示各项任务状态和完成数" width="34%"></a>
-  <a href="docs/orb-links.png"><img src="docs/orb-links.png" alt="悬浮框中的最近一轮对话，带可点击的蓝色文件链接和回复框" width="56%"></a>
+  <a href="docs/floating-compact.png"><img src="docs/floating-compact.png" alt="悬浮球和完成角标 / Orb with a completion badge" width="11%"></a>
+  &nbsp;&nbsp;
+  <a href="docs/question-card.png"><img src="docs/question-card.png" alt="提问卡片下方显示另一项任务完成 / An open question with another task's completion underneath" width="60%"></a>
 </p>
 
-截图使用模拟数据。当前版本为 **1.20.0**。本项目由社区独立开发，与 OpenAI 无隶属关系。
+界面为简体中文，截图使用模拟数据。本项目由社区独立开发，与 OpenAI 无隶属关系。
 
-## 什么时候值得用
+The interface is in Simplified Chinese. Screenshots use sample data. This is an independent project unaffiliated with OpenAI.
 
-你在打游戏，后台有三个 Persistent 任务在跑。全屏时悬浮球默认只亮灯。蓝色表示完成，琥珀色表示有提问或授权请求，玫红色表示失败或中断。灯光会自行熄灭，不抢焦点。一个任务报告十次进度，正常结束时只计一次。假设三个任务都已完成，你在 Codex 原窗口看过其中两个，悬浮球就只显示 **1**。看板的「本次完成」仍是 **3**。
+[对话列表 / Session list](docs/floating.png) · [快速回复 / Quick reply](docs/orb-links.png) · [通知设置 / Notifications](docs/notifications.png)
 
-在普通桌面上，提问和授权卡片会静静留在悬浮球旁，直到收到回应、任务结束或你收起卡片。点 × 后，左下角的琥珀点仍会标出有提问的状态。展开列表，点琥珀色的标签就能回到对应的 Codex 对话。SessionHub 不会替你作答或授权。
+## 简体中文
 
-| 想做的事 | 操作 |
+打游戏或用其他软件时，不必逐个切回 Codex 查看进度。SessionHub 在本机跟进你选中的会话。全屏时默认只亮灯，回到桌面后可以点开列表，查看最近一轮、打开文件或手动回复。
+
+### 快速开始
+
+1. 在 Windows 上安装 Microsoft Store 版 Codex，用 ChatGPT 账号登录并创建一个本机会话。仅安装 Codex CLI 无法运行本工具。
+2. 在 [Releases](https://github.com/LyraADHLS/Codex-SessionHub/releases) 找到标记为 **Pre-release** 的 Windows x64 ZIP，解压后运行 `CodexSessionHub.exe`。预览版未签名。若尚无安装包，可[从源码运行](#从源码运行)。
+3. 点悬浮球 → **打开看板** → **管理对话**，勾选要跟进的会话，最多 30 个。关掉看板后，悬浮球会继续工作。
+4. 点对话名称看最近一轮。按 `Ctrl + V` 粘贴截图，`Enter` 发送，`Shift + Enter` 换行。点蓝色链接可打开网页或本地文件。只打开你信任的链接。
+
+点 **×** 会收回悬浮球。右键悬浮球 → **完全退出** → **确认退出** 才会结束程序。退出会清空草稿和本次计数，保留设置及 Codex 对话。
+
+### 看懂提醒
+
+| 信号 | 含义和操作 |
 | --- | --- |
-| 只在主任务成功结束时收到提醒 | 打开「任务提醒」，关闭「提问与异常」和「实时进度提醒」 |
-| 打游戏时不弹窗、不响铃 | 右键悬浮球，将「只亮灯」设为「全屏时」或「始终」 |
-| 单独跟进某个任务的进度 | 打开看板 → 通知 → 找到对应对话 → 选择「完成和进度」 |
-| 看哪些任务有新情况 | 打开看板的「有提示」，对照原文确认提示 |
-| 发一句话或一张截图 | 点开对话，输入或按 Ctrl + V 粘贴图片。Enter 发送，Shift + Enter 换行 |
-| 直接跳回对应的 Codex 窗口 | 点「原会话」，也可以在看板按 Alt + K 绑定对话快捷键 |
+| 绿点 | 有任务正在执行。默认关闭实时进度提醒，可在右键设置中开启。 |
+| 蓝色数字 | 本次启动后成功完成、仍待查看的主任务数。每轮只加一次，进度和子任务不加数。 |
+| 琥珀色 | 有提问或授权请求。桌面卡片会保留到你回应、请求结束或手动收起。点 × 后仍有琥珀点，展开列表点琥珀色标签可回原会话。 |
+| 玫红色 | 任务失败或中断。普通桌面无声提示约 3 秒，不计入完成数。 |
 
-**悬浮球的数字只统计本次启动后、已接入对话中仍待查看的完成任务。** 检测到 Codex 的已读标记后，对应角标、弹窗和最近提醒会自动消失。同步是单向的，SessionHub 不会改写 Codex。标记暂不可用时保留提醒。历史消息、进度、子任务、失败和中断都不加数。清零或重启不删除对话。
+例如有 3 个任务完成，你已在 Codex 中看过 2 个。同步已读标记后，悬浮球显示 **1**，看板的「本次完成」仍是 **3**。读不到标记时会保留提醒，启动前的历史消息不会补算。
 
-## 从源码运行
+- **全屏时**默认只亮约 4 秒的光边，不展开、不响铃。右键「只亮灯」可改为「始终」或「关闭」。独占全屏游戏可能遮住悬浮球。
+- **只想收到完成提醒**，可以关闭「提问与异常」和「实时进度提醒」。看板「通知」能为单个对话覆盖全局设置。原生提问和授权始终交由你在 Codex 中处理。
+- **设置快捷键**时，在看板按 `Alt + K`，选中对话并绑定按键。详见[使用手册](docs/GUIDE.md)和[版本记录](docs/RELEASE.md)。
 
-需要 Windows、Python 3.11 或更高版本，以及已通过 ChatGPT 账号登录的 Windows 商店版 Codex。程序从已安装的 Codex 应用包查找客户端，单独安装命令行工具无法满足这个条件。
+### 从源码运行
 
-1. 克隆仓库或解压源码，在包含 `app.py` 的目录打开 PowerShell。
-2. 运行下面的命令。自检会核对本机登录和界面资源，不会向对话发消息。自检成功后启动悬浮球。
+使用 Python 3.11 或更高版本，运行时只需标准库。在仓库根目录打开 PowerShell。自检会核对本机登录和窗口资源，不向会话发消息。
 
 ```powershell
 python -X utf8 -B app.py --check
 if ($LASTEXITCODE -eq 0) { python -X utf8 -B app.py }
 ```
 
-3. 点悬浮球 → **打开看板** → **管理对话**，勾选要跟进的本机对话，最多 30 个。
-4. 点 × 收回悬浮球。右键悬浮球 → **完全退出** → **确认退出** 可结束进程，未发送的草稿会清空。
+### 数据与限制
 
-运行源码只需 Python 标准库。打包 EXE、离线测试和排错步骤见[贡献指南](CONTRIBUTING.md)。
+- 监控只读本机记录，不调用模型。手动发送会交给 Codex 队列，执行时可能消耗额度。「已入队」只表示请求被接收。任务空闲或结果不明时，先检查原会话。程序不会自动续发、重试或批准请求。
+- 看板按需监听 `127.0.0.1` 的随机端口，启动地址含访问凭据。请勿分享地址或转发端口。账号和工作区配置保存在 `%LOCALAPPDATA%\CodexSessionHub\profiles`，同一 Windows 用户可读取。
+- 提醒依赖本机记录、已读标记和实验性接口。Codex 更新可能导致延迟或漏报，普通文本中的问句不会触发提问卡片。重要状态以原会话为准。
 
-## 数据和权限
+### 跨设备协作提案
 
-- SessionHub 只读本机 Codex 的会话记录和状态。监控过程不向模型提问。手动发送的内容交给 Codex 队列，执行时可能消耗额度。
-- **已入队**表示 Codex 接受了排队请求。空闲对话可能需要在原会话中恢复。提交结果不明时先查看原会话，程序不会自动重发。
-- 看板按需监听本机 `127.0.0.1` 随机端口。不要转发端口、公开看板地址或上传真实会话。账号与工作区的设置保存在本机，详见[使用手册](docs/GUIDE.md)。
-- 当前实现依赖本机数据格式和实验性接口。升级 Codex 后若出现兼容问题，请使用模拟数据提交复现步骤。涉及隐私或越权的问题请走[安全反馈](SECURITY.md)。
+**尚未实现，欢迎接手。** 首个原型可以只用模拟数据，在另一台设备展示会话别名、状态和完成数。默认不传正文、截图、路径、真实会话 ID 或凭据。
 
-## 跨设备协作提案
+1. 从 [事件解析](notices.py) 和 [计数测试](tests/test_notices.py) 开始。导入旧记录后计数为 0。收到十条进度和一个子任务的完成事件后仍为 0。同一主任务的成功事件重复上报两次也只计 1。
+2. 接入真实数据前先评审配对、共享范围、可撤销授权和端到端加密。断线显示离线，重连不重复计数，撤销或换账号后清空远端视图。
+3. 远程回复另行设计。由主机复核会话和上下文，目标变化时拒绝提交。不要直接暴露看板或 `Engine.snapshot()`。
 
-**欢迎接手，尚未实现。** 目前只支持本机 Windows。这个方向想解决的第一个问题是，离开电脑后，怎样在手机或另一台电脑上知道哪项任务需要自己回来处理？
+欢迎提交模拟复现、兼容性修复和文档改进。见[贡献指南](CONTRIBUTING.md)和[安全反馈](SECURITY.md)。**项目许可证尚未确定**，[MIT 草稿](docs/MIT.draft.txt)尚未生效。
 
-建议先交付一个只读原型。工作电脑继续运行 Codex，用户在本机选择要共享的会话。另一端只显示设备别名、会话别名、状态和本次完成数。默认不传正文、截图、文件路径、真实会话 ID 或登录凭据。
+---
 
-| 阶段 | 可独立提交的改动 | 验收示例 |
-| --- | --- | --- |
-| 1 · 离线演示 | 用合成事件做只读列表，不登录、不联网、不改现有悬浮球 | 旧记录 17 条，启动显示 0。收到 10 条进度和 1 个子任务的完成事件时仍为 0。同一主任务成功事件重复到达两次，显示 1 |
-| 2 · 设备配对 | 由主机确认设备和共享范围，设计可撤销的授权及端到端加密，先评审再接入真实数据 | 重连不重复计数，断线标记离线，撤销授权或切换账号后停止同步并清空对应视图 |
-| 3 · 可选回复 | 在用户明确授权后才开放手动回复，始终由主机复核目标和上下文 | 目标变化时拒绝发送，结果未知时不重试，不自动续发 |
+## English
 
-第一份 PR 可以从 [`notices.py`](notices.py) 的 `Cursor.parse` 和 [`tests/test_notices.py`](tests/test_notices.py) 入手。先用模拟数据验证计数，再讨论设备连接。请勿把整个 [`Engine.snapshot()`](engine.py) 或本机看板暴露给远端。
+Keep working or playing while Codex runs several tasks. SessionHub watches the local sessions you choose. In full screen, the orb lights up quietly. When you're ready, open a session to read the latest turn, follow links, or send a reply.
 
-## 参与项目
+### Quick start
 
-欢迎提交复现用例、兼容性修复和文档改进。项目结构、构建命令及测试入口见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+1. Install the Microsoft Store version of Codex on Windows. Sign in with a ChatGPT account and start a local session. SessionHub needs the desktop app package. The Codex CLI alone is insufficient.
+2. On [Releases](https://github.com/LyraADHLS/Codex-SessionHub/releases), look for a Windows x64 ZIP marked **Pre-release**. Extract it and run `CodexSessionHub.exe`. This preview is unsigned. If the package is unavailable, [run from source](#run-from-source).
+3. Click the orb → **打开看板** (Open dashboard) → **管理对话** (Manage sessions). Select up to 30 sessions. Closing the dashboard leaves the orb running.
+4. Click a session name to read the latest turn. Paste a screenshot with `Ctrl + V`, send with `Enter`, or add a line break with `Shift + Enter`. Blue links open web pages or local files. Only open links you trust.
 
-当前处于开源准备阶段。许可证尚未确定，[MIT 文本](docs/MIT.draft.txt)为候选草稿。
+**×** folds the panel back into the orb. To quit, right-click the orb → **完全退出** (Quit) → **确认退出** (Confirm). Quitting clears unsent drafts and counters for this run. Your preferences and Codex conversations stay on disk.
+
+### Reading the orb
+
+| Signal | What it means |
+| --- | --- |
+| Green dot | A task is running. Progress alerts are off by default. Right-click the orb to enable them. |
+| Blue number | Successful main tasks from this run that you haven't viewed in Codex. Each counts once. Progress updates and subtasks don't count. |
+| Amber | A question or permission request is open. The desktop card stays until you respond, the request ends, or you dismiss it. After **×**, an amber dot remains. Click the amber label in the list to return to Codex. |
+| Rose | A task failed or was interrupted. A silent card appears for about three seconds on the desktop. The counter stays unchanged. |
+
+If three tasks finish and you read two in Codex, the orb shows **1** when read receipts sync. The dashboard total (**本次完成**) stays at **3**. If a receipt is unavailable, the alert stays. Old messages never count on startup.
+
+- **Full screen** defaults to a four-second glow without a popup or sound. Right-click **只亮灯** (Light only) to choose **全屏时** (Full screen), **始终** (Always), or **关闭** (Off). Exclusive full-screen games may hide the orb.
+- For **completion alerts only**, turn off **提问与异常** (Questions and errors) and **实时进度提醒** (Progress alerts). Per-session choices under **通知** (Notifications) can override global settings. You handle questions and approvals in Codex.
+- To set a **session shortcut**, press `Alt + K` on the dashboard. See the [illustrated guide](docs/GUIDE.md) and [version history](docs/RELEASE.md) in Chinese.
+
+### Run from source
+
+Use Python 3.11 or later. The application only needs the standard library. Open PowerShell in the repository root. The check verifies the local sign-in and UI resources without sending a message.
+
+```powershell
+python -X utf8 -B app.py --check
+if ($LASTEXITCODE -eq 0) { python -X utf8 -B app.py }
+```
+
+### Data and limitations
+
+- Monitoring reads local records without calling a model. A manual reply goes to the Codex queue and may use your quota when executed. **已入队** (Queued) confirms receipt only. Check the original session if it's idle or the result is unclear. SessionHub never sends follow-ups, retries a submission, or grants approval on its own.
+- The dashboard starts on demand on a random `127.0.0.1` port. Its URL contains an access token. Keep the URL private and avoid port forwarding. Account and workspace preferences live in `%LOCALAPPDATA%\CodexSessionHub\profiles` and are readable by the same Windows user.
+- Alerts depend on local records, read receipts, and experimental interfaces. Codex updates can delay or break detection. Ordinary questions in prose don't trigger a card. Check the original session for important decisions.
+
+### Cross-device proposal
+
+**Not implemented. Contributions welcome.** Start with a read-only mock showing aliases, status, and completion counts. Omit messages, screenshots, paths, real session IDs, and credentials by default.
+
+1. Start with [event parsing](notices.py) and [counter tests](tests/test_notices.py). Old events, ten progress updates, and one subtask should leave the count at zero. Two copies of one successful main task event should count once.
+2. Review pairing, sharing scope, revocation, and end-to-end encryption before using live data. Show disconnections, deduplicate on reconnect, and clear the remote view after revocation or account changes.
+3. Treat remote replies as a separate feature. The host must recheck the session and context, and reject changed targets. Keep the dashboard and `Engine.snapshot()` private.
+
+For reproducible examples, fixes, or documentation, see [Contributing](CONTRIBUTING.md). Report sensitive problems privately using [Security](SECURITY.md). Both guides are in Chinese. **The project license is undecided.** The [MIT draft](docs/MIT.draft.txt) has not been adopted.

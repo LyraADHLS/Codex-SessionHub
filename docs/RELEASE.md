@@ -2,7 +2,12 @@
 
 [项目首页](../README.md) · [使用手册](GUIDE.md) · [开发与构建](../CONTRIBUTING.md) · [安全反馈](../SECURITY.md)
 
+**尚在开发中 · Under active development**　[1.20.0 Preview 1 双语发布说明 / Bilingual release notes](releases/v1.20.0-preview.1.md)
+
 下方按时间倒序记录变更。早期候选版本包含已移除的功能，实际操作请以当前使用手册为准。
+
+<details>
+<summary>维护者发布检查 / Maintainer checklist</summary>
 
 ## 公开源码前
 
@@ -18,6 +23,8 @@
 - [ ] 在专用测试账号的空白对话中，人工确认文字、单图、多图、重复提交、队列消费和原会话显示。记录已测 Codex 版本以及未覆盖的场景。
 - [ ] 独立构建，核对捆绑运行库、构建工具和素材的再分发要求，附必要声明、版本信息与校验值，说明签名状态。不要上传开发机器的工作目录。
 - [ ] 检查压缩包清单。使用解压后的程序完成自检和人工试用，再决定是否发布标签及附件。
+
+</details>
 
 ## 1.20.0
 
