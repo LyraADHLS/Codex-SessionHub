@@ -1,6 +1,6 @@
 # Codex SessionHub
 
-**尚在开发中 · Under active development**　|　Windows x64　|　1.21.0 Preview 1
+**尚在开发中 · Under active development**　|　Windows x64　|　1.21.0 Preview 1　|　[MIT License](LICENSE)
 
 [简体中文](#简体中文) · [English](#english) · [预览版下载 / Releases](https://github.com/LyraADHLS/Codex-SessionHub/releases) · [更新说明 / Release notes](docs/releases/v1.21.0-preview.1.md)
 
@@ -77,7 +77,11 @@ if ($LASTEXITCODE -eq 0) { python -X utf8 -B app.py }
 2. 接入真实数据前先评审配对、共享范围、可撤销授权和端到端加密。断线显示离线，重连不重复计数，撤销或换账号后清空远端视图。
 3. 远程回复另行设计。由主机复核会话和上下文，目标变化时拒绝提交。不要直接暴露看板或 `Engine.snapshot()`。
 
-欢迎提交模拟复现、兼容性修复和文档改进。见[贡献指南](CONTRIBUTING.md)和[安全反馈](SECURITY.md)。**项目许可证尚未确定**，[MIT 草稿](docs/MIT.draft.txt)尚未生效。
+欢迎提交模拟复现、兼容性修复和文档改进。见[贡献指南](CONTRIBUTING.md)和[安全反馈](SECURITY.md)。
+
+### 许可证
+
+Codex SessionHub 采用 [MIT 许可证](LICENSE)。Windows 压缩包内的 `LICENSE` 包含完整条款。随附的第三方组件各自适用其原有许可，详见 `THIRD-PARTY-NOTICES.txt`。
 
 ---
 
@@ -138,4 +142,8 @@ if ($LASTEXITCODE -eq 0) { python -X utf8 -B app.py }
 2. Review pairing, sharing scope, revocation, and end-to-end encryption before using live data. Show disconnections, deduplicate on reconnect, and clear the remote view after revocation or account changes.
 3. Treat remote replies as a separate feature. The host must recheck the session and context, and reject changed targets. Keep the dashboard and `Engine.snapshot()` private.
 
-For reproducible examples, fixes, or documentation, see [Contributing](CONTRIBUTING.md). Report sensitive problems privately using [Security](SECURITY.md). Both guides are in Chinese. **The project license is undecided.** The [MIT draft](docs/MIT.draft.txt) has not been adopted.
+For reproducible examples, fixes, or documentation, see [Contributing](CONTRIBUTING.md). Report sensitive problems privately using [Security](SECURITY.md). Both guides are in Chinese.
+
+### License
+
+Codex SessionHub is available under the [MIT License](LICENSE). The Windows ZIP includes the full text in `LICENSE`. Bundled third-party components retain their own licenses, listed in `THIRD-PARTY-NOTICES.txt`.

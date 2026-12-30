@@ -65,7 +65,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m PyInstaller --noconfirm --noupx --onefile --windowed --name CodexSessionHub --icon sessionhub.ico --version-file version.txt --add-data "web;web" --add-data "art;art" --add-data "sessionhub.ico;." app.py
 ```
 
-输出文件为 `dist\CodexSessionHub.exe`。计划发布二进制包时另行查看[发布清单](docs/RELEASE.md)。
+输出文件为 `dist\CodexSessionHub.exe`。分发 Windows 压缩包时，附上仓库根目录的 [MIT 许可证](LICENSE) 和对应构建的第三方组件声明。详见[发布清单](docs/RELEASE.md)。
 
 ## 提交改动
 
