@@ -55,6 +55,15 @@ class RecapTests(unittest.TestCase):
         self.assertFalse(p.alert[0].text or p.alerts[0][0].text)
         self.assertEqual(p.expires, 0)
 
+    def test_long_previews_end_visibly_at_a_word_or_character_boundary(self):
+        fit = floatpaint._fit_preview
+        self.assertEqual(fit("短问题？", lambda s: len(s) <= 4), "短问题？")
+        self.assertEqual(fit("这句话放不下", lambda s: len(s) <= 4), "这句话…")
+        self.assertEqual(fit("Keep the sidebar?", lambda s: len(s) <= 13), "Keep the…")
+        self.assertEqual(fit("LongIdentifier", lambda s: len(s) <= 9), "LongIden…")
+        self.assertEqual(floatpaint._question_lines("首页保留左侧栏，还是改成顶部导航？"),
+                         "首页保留左侧栏，\n还是改成顶部导航？")
+
     def test_late_question_title_updates_only_the_matching_card_without_reopening(self):
         p = self.p
         self.full.return_value = False

@@ -30,6 +30,25 @@ def color(rgb):
     return ((rgb & 255) << 16) | (rgb & 0xFF00) | (rgb >> 16)
 
 
+def _fit_preview(text, fits):
+    """Trim only when the actual font overflows the space for the question."""
+    if fits(text):
+        return text
+    lo, hi = 0, len(text)
+    while lo + 1 < hi:
+        mid = (lo + hi) // 2
+        if fits(text[:mid].rstrip() + "…"):
+            lo = mid
+        else:
+            hi = mid
+    prefix = text[:lo].rstrip()
+    if lo and text[lo - 1:lo + 1].isascii() and text[lo - 1:lo + 1].isalpha():
+        space = prefix.rfind(" ")
+        if space >= max(1, lo - 12):
+            prefix = prefix[:space]
+    return prefix + "…"
+
+
 @lru_cache(maxsize=1)
 def graphics():
     g, u = C.WinDLL("gdi32"), C.WinDLL("user32")
@@ -85,7 +104,8 @@ class Canvas:
         if not Artwork.ellipse(self.dc, x * s, y * s, w * s, h * s, rgb):
             self.box(x, y, w, h, rgb, min(w, h) / 2)
 
-    def text(self, value, x, y, w, h, size, rgb, bold=False, align=0, wrap=False, face=None):
+    def text(self, value, x, y, w, h, size, rgb, bold=False, align=0, wrap=False, face=None,
+             preview=False):
         if not value:
             return
         p, g = self.px, self.g
@@ -97,6 +117,13 @@ class Canvas:
         g.SelectObject(self.dc, self.fonts[key])
         g.SetTextColor(self.dc, color(rgb))
         rect = W.RECT(p(x), p(y), p(x + w), p(y + h))
+        if preview:
+            # DT_END_ELLIPSIS alone can draw the top edge of a third line at fractional DPI.
+            def fits(text):
+                bounds = W.RECT(rect.left, rect.top, rect.right, rect.bottom)
+                self.u.DrawTextW(self.dc, text, -1, C.byref(bounds), 0x0C10)  # CALCRECT, NOPREFIX, WORDBREAK
+                return bounds.bottom <= rect.bottom and bounds.right <= rect.right
+            value = _fit_preview(value, fits)
         # Vertical centering, single line, keep literal ampersands and ellipsize.
         flags = 0x8810 if wrap else 0x8824
         self.u.DrawTextW(self.dc, value, -1, C.byref(rect), flags | align)
@@ -271,7 +298,7 @@ def _alert(c, art, layout, hover, alert, queued):
     ink = AMBER if recap and note.pinned else accent(note.kind)
     bottom = layout.card_height
     if layout.question and prefs["preview"] and note.kind == activity.QUESTION and note.text:
-        c.text(_question_lines(note.text), 61, 30, w - 77, 35, 12, ICE, wrap=True)
+        c.text(_question_lines(note.text), 61, 30, w - 77, 35, 12, ICE, wrap=True, preview=True)
     else:
         c.text(detail, 61, 29, w - 83, 17, 11, FAINT if preview else ink)
     if layout.upcoming:
