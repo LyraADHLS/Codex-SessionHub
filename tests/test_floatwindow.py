@@ -51,6 +51,27 @@ class OrbTests(unittest.TestCase):
         self.panel.engine.floating_view = sw.View("demo", True, True, counts=(completion_count, running))
         self.panel.refresh()
 
+    def test_chat_receipt_requires_a_visible_foreground_reader_and_is_sent_once(self):
+        p, q = self.panel, self.panel.chat
+        p.mode, q.reader = "chat", 7
+        q.note = notices.make("demo", dict(id="a", title="A"), "最近一轮", "")
+        q.view = {"receipt": ("epoch", "turn")}
+        p.u.IsIconic.return_value = False
+        with patch.object(p, "_submit") as submit:
+            p.u.GetForegroundWindow.return_value = 2
+            q.acknowledge()
+            p.u.GetForegroundWindow.return_value = p.hwnd
+            p.u.IsWindowVisible.return_value = False
+            q.acknowledge()
+            p.u.IsWindowVisible.return_value = True
+            q.pending = q.note
+            q.acknowledge()
+            submit.assert_not_called()
+            q.pending = None
+            q.acknowledge()
+            q.acknowledge()
+            submit.assert_called_once_with("seen", tid="a", receipt=("epoch", "turn"))
+
     def test_chat_size_prioritizes_full_lines_and_allows_picture_replies(self):
         box = popups.ChatBoxes(*sw.CHAT_DEFAULT, False, scale=2)
         self.assertGreaterEqual(box.reader[2], 480)

@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [使用手册](GUIDE.md) · [开发与构建](../CONTRIBUTING.md) · [安全反馈](../SECURITY.md)
 
-**尚在开发中 · Under active development**　[1.22.0 Preview 1 双语发布说明 / Bilingual release notes](releases/v1.22.0-preview.1.md)
+**尚在开发中 · Under active development**　[1.23.0 Preview 1 双语发布说明 / Bilingual release notes](releases/v1.23.0-preview.1.md)
 
 下方按时间倒序记录变更。早期候选版本包含已移除的功能，实际操作请以当前使用手册为准。
 
@@ -25,6 +25,12 @@
 - [ ] 检查压缩包清单。使用解压后的程序完成自检和人工试用，再决定是否发布标签及附件。
 
 </details>
+
+## 1.23.0
+
+- 开启消息摘要后，提问卡片可显示两行问题。授权请求仍只显示类型，问题文字稍后到达时原地更新。
+- 会话列表与看板分别显示运行或等待时长。收起悬浮球后无需为计时重绘。
+- 在悬浮球的前台对话框看到完成结果后，移除这一轮的提醒。看板保留完成总数，Codex 的已读状态保持不变。
 
 ## 1.22.0
 

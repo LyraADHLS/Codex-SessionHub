@@ -237,6 +237,17 @@ def _settings(c, layout, hover, notice, saving):
     c.text(tr("完全退出"), 14, OPTIONS_END + 53, w - 28, 36, 13, 0xFFABB8, True, 1)
 
 
+def _question_lines(text):
+    """Prefer a clause boundary when a short Chinese question needs two lines."""
+    if 16 <= len(text) <= 30:
+        breaks = [i for i, char in enumerate(text, 1)
+                  if char in "，。？！；：" and 4 <= i <= 15 and 4 <= len(text) - i <= 15]
+        if breaks:
+            split = min(breaks, key=lambda i: abs(len(text) - 2 * i))
+            return text[:split] + "\n" + text[split:]
+    return text
+
+
 def _alert(c, art, layout, hover, alert, queued):
     if not alert:
         return
@@ -255,32 +266,36 @@ def _alert(c, art, layout, hover, alert, queued):
         detail = (tr(note.text) if note.demo else note.excerpt)[:140]
     if not detail:
         detail = tr("新消息")
-    if queued and preview:
+    if queued and preview and not layout.question:
         detail = tr(note.kind) + " · " + detail
     ink = AMBER if recap and note.pinned else accent(note.kind)
-    c.text(detail, 61, 29, w - 83, 17, 11, FAINT if preview else ink)
+    bottom = layout.card_height
+    if layout.question and prefs["preview"] and note.kind == activity.QUESTION and note.text:
+        c.text(_question_lines(note.text), 61, 30, w - 77, 35, 12, ICE, wrap=True)
+    else:
+        c.text(detail, 61, 29, w - 83, 17, 11, FAINT if preview else ink)
     if layout.upcoming:
         title, kind = layout.upcoming
         summary = kind == notices.Recap.kind
-        c.box(12, 69, w - 24, 1, EDGE)
+        c.box(12, bottom - 1, w - 24, 1, EDGE)
         if hover == "nextAlert":
-            c.box(8, 72, w - 16, 24, 0x1B2843, 7)
+            c.box(8, bottom + 2, w - 16, 24, 0x1B2843, 7)
         if summary:
-            c.text(tr(kind), 14, 72, w - 108, 23, 11, LILAC, True)
+            c.text(tr(kind), 14, bottom + 2, w - 108, 23, 11, LILAC, True)
         else:
-            c.text(tr(kind), 14, 72, 60, 23, 11, accent(kind), True)
-            c.text(title, 76, 72, w - 170, 23, 11, ICE)
+            c.text(tr(kind), 14, bottom + 2, 60, 23, 11, accent(kind), True)
+            c.text(title, 76, bottom + 2, w - 170, 23, 11, ICE)
         more = tr("下一条 ({count})  ›", count=queued) if queued > 1 else tr("下一条  ›")
-        c.text(more, w - 94, 72, 78, 23, 11, ICE if hover == "nextAlert" else AQUA, True, 2)
+        c.text(more, w - 94, bottom + 2, 78, 23, 11, ICE if hover == "nextAlert" else AQUA, True, 2)
     elif queued:
         c.text(tr("下一条 ({count})  ›", count=queued), w - 99, 45, 82, 19, 11,
                ICE if hover == "nextAlert" else AQUA, True, 2)
-    elif preview:
-        c.text(tr(note.kind), w - 86, 45, 68, 19, 11, ink, False, 2)
+    if (preview and not queued) or layout.question:
+        c.text(tr(note.kind), w - 86, bottom - 25, 68, 19, 11, ink, False, 2)
     link = tr("原会话  ↗") if note.kind in activity.REQUESTS else tr("查看对话  ›")
     if recap:
         link = tr("查看列表  ›")
-    c.text(tr("查看示例") if note.demo else link, 61, 45, w - 83, 19, 11,
+    c.text(tr("查看示例") if note.demo else link, 61, bottom - 25, w - 83, 19, 11,
            ICE if hover == "read" else AQUA, True)
 
 
@@ -330,9 +345,13 @@ def draw(c, art, layout, hover="", notice="", alert=None, chat=None, saving=(), 
             c.box(6, top + 7, width, 15, 0x153653, 7)
             c.text(label, 6, top + 6, width, 16, 10, AQUA, True, 1)
         c.text(item.title, 34, top + 3, w - (122 if pending else 111), 20, 13, AQUA if hot else ICE, True)
-        c.text(item.model or tr("模型未记录"), 34, top + 23, 90 if item.combo else w - 50, 16, 11, FAINT)
-        if item.combo:
-            c.text(item.combo, 127, top + 23, w - 143, 16, 11, LILAC, False, 2)
+        elapsed = layout.elapsed[i] if layout.elapsed else ""
+        show_key = item.combo and (hot or not elapsed)
+        detail = item.combo if show_key else elapsed
+        c.text(item.model or tr("模型未记录"), 34, top + 23, 98 if detail else w - 50, 16, 11, FAINT)
+        if detail:
+            color = LILAC if show_key else AMBER if pending else FAINT
+            c.text(detail, 136, top + 23, w - 152, 16, 11, color, False, 2)
         label, bg, fg = COLORS.get(item.status, COLORS["unknown"])
         if chat and item.tid in chat.drafts:
             label = "发送中" if item.tid in chat.sending else "有草稿"
@@ -368,6 +387,10 @@ def draw(c, art, layout, hover="", notice="", alert=None, chat=None, saving=(), 
             c.text(glyph, x, y - 2, 28, FOOTER, 21, AQUA if ok else 0x465574, False, 1)
         c.text(f"{layout.page + 1} / {layout.pages}", w - 81, y, 48, FOOTER, 11, ICE, True, 1)
     else:
-        label = tr("执行中 {count}", count=v.running) + (
-            "  ·  " + tr("待看 {count}", count=v.completed) if v.completed else "")
+        labels = [tr("执行中 {count}", count=v.running)]
+        if v.waiting:
+            labels.append(tr("待回应 {n}", n=sum(i.activity in activity.REQUESTS for i in v.items)))
+        if v.completed:
+            labels.append(tr("待看 {count}", count=v.completed))
+        label = "  ·  ".join(labels[-2:])
         c.text(label if v.items else tr("等待同步"), 100, y, w - 115, FOOTER, 11, FAINT, False, 2)

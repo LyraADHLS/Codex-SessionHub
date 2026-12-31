@@ -1,8 +1,8 @@
 # Codex SessionHub
 
-**尚在开发中 · Under active development**　|　Windows x64　|　1.22.0 Preview 1　|　[MIT License](LICENSE)
+**尚在开发中 · Under active development**　|　Windows x64　|　1.23.0 Preview 1　|　[MIT License](LICENSE)
 
-[简体中文](#简体中文) · [English](#english) · [预览版下载 / Releases](https://github.com/LyraADHLS/Codex-SessionHub/releases) · [更新说明 / Release notes](docs/releases/v1.22.0-preview.1.md)
+[简体中文](#简体中文) · [English](#english) · [预览版下载 / Releases](https://github.com/LyraADHLS/Codex-SessionHub/releases) · [更新说明 / Release notes](docs/releases/v1.23.0-preview.1.md)
 
 **一个悬浮球，跟进多个 Codex 会话。** 一眼看清哪些任务已完成、哪些对话有新提问，方便时再回复。
 
@@ -11,7 +11,7 @@
 <p align="center">
   <a href="docs/floating-compact.png"><img src="docs/floating-compact.png" alt="悬浮球和完成角标 / Orb with a completion badge" width="11%"></a>
   &nbsp;&nbsp;
-  <a href="docs/question-card.png"><img src="docs/question-card.png" alt="提问卡片下方显示另一项任务完成 / An open question with another task's completion underneath" width="60%"></a>
+  <a href="docs/question-zh.png"><img src="docs/question-zh.png" alt="开启摘要后的提问卡片 / A question with message previews enabled" width="60%"></a>
 </p>
 
 支持简体中文和英文。右键悬浮球即可切换。截图使用模拟数据。本项目由社区独立开发，与 OpenAI 无隶属关系。
@@ -48,7 +48,10 @@ The interface supports English and Simplified Chinese. Right-click the orb to sw
 | 琥珀色 | 有提问或授权请求。桌面卡片会保留到你回应、请求结束或手动收起。点 × 后仍有琥珀点，展开列表点琥珀色标签可回原会话。 |
 | 玫红色 | 任务失败或中断。普通桌面无声提示约 3 秒，不计入完成数。 |
 
-例如有 3 个任务完成，你已在 Codex 中看过 2 个。同步已读标记后，悬浮球显示 **1**，看板的「本次完成」仍是 **3**。读不到标记时会保留提醒，启动前的历史消息不会补算。
+例如完成了 3 项，你在 Codex 看过 1 项，又在悬浮球里打开了另 1 项的结果。同步后，角标剩 **1**，看板「本次完成」仍是 **3**。只关掉弹窗不会扣数。SessionHub 不改写 Codex 的已读状态，也不补算启动前的消息。
+
+- **想知道在问什么**，右键悬浮球，开启「显示消息摘要」。有公开问题时，[卡片](docs/question-zh.png)会显示问题开头。授权请求只显示类型。
+- **想知道等了多久**，点开[对话列表](docs/elapsed-zh.png)。执行中的会话显示运行时长，有提问或授权请求时显示等待时长。
 
 - **全屏时**光边亮约 4 秒，不弹窗、不响铃。进度不补弹，汇总不重复计数。右键悬浮球，将「只亮灯」改成「始终」可关闭所有弹窗和汇总。独占全屏游戏可能遮住悬浮球。
 - **只想收到完成提醒**，可以关闭「提问与异常」和「实时进度提醒」。看板「通知」能为单个对话覆盖全局设置。原生提问和授权始终交由你在 Codex 中处理。
@@ -109,11 +112,14 @@ Right-click the orb and select **System**, **简体中文** or **English**. On t
 | Signal | What it means |
 | --- | --- |
 | Green dot | A task is running. Progress alerts are off by default. Right-click the orb to enable them. |
-| Blue number | Successful main tasks from this run that you haven't viewed in Codex. Each counts once. Progress updates and subtasks don't count. |
+| Blue number | Successful main tasks from this run that you haven't viewed in Codex or the orb. Each counts once. Progress updates and subtasks don't count. |
 | Amber | A question or permission request is open. The desktop card stays until you respond, the request ends, or you dismiss it. After **×**, an amber dot remains. Click the amber label in the list to return to Codex. |
 | Rose | A task failed or was interrupted. A silent card appears for about three seconds on the desktop. The counter stays unchanged. |
 
-If three tasks finish and you read two in Codex, the orb shows **1** when read receipts sync. The **Completed** total on the dashboard stays at **3**. If a receipt is unavailable, the alert stays. Old messages never count on startup.
+If three tasks finish, read one in Codex and open another result in the orb. After sync, the badge shows **1** and the dashboard still shows **3** completions. Dismissing a card leaves the count unchanged. SessionHub never writes read receipts to Codex or counts messages from before launch.
+
+- **Preview a question.** Right-click the orb and enable **Message previews**. The [card](docs/question-en.png) shows the start of the question when available. Permission requests show only their type.
+- **Check elapsed time.** Open the [session list](docs/elapsed-en.png) to see how long each task has run or how long a question or permission request has been waiting.
 
 - **Full screen** defaults to a four-second glow without a popup or sound. The recap skips progress updates and leaves the count unchanged. To silence popups and skip recaps, right-click the orb and set **Light only** to **Always**. Exclusive full-screen games may hide the orb.
 - For **completion alerts only**, turn off **Questions & errors** and **Progress alerts**. Per-session choices under **Notifications** can override global settings. You handle questions and approvals in Codex.

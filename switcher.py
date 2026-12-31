@@ -1,5 +1,6 @@
 """Small, immutable view for the always-on-top conversation switcher."""
 from dataclasses import dataclass
+import time
 
 import activity
 import localization
@@ -50,6 +51,28 @@ class Item:
     completed: int
     context: str = ""
     activity: str = ""
+    since: int = 0
+
+
+def elapsed_text(start, waiting, tr, now):
+    """Minute precision, shared by the open session list and the local dashboard."""
+    if not start or start > now:
+        return ""
+    minutes = (now - start) // 60
+    if not minutes:
+        return tr("刚刚") if waiting else tr("刚开始")
+    if minutes < 60:
+        return tr("等待 {n} 分钟", n=minutes) if waiting else tr("运行 {n} 分钟", n=minutes)
+    hours, minutes = divmod(minutes, 60)
+    if hours < 24:
+        return tr("{h} 小时 {m} 分", h=hours, m=minutes)
+    return tr("{d} 天 {h} 小时", d=hours // 24, h=hours % 24)
+
+
+def state_start(row):
+    if row.get("activity") in activity.REQUESTS or row.get("status") == "running":
+        return row.get("state_since", 0)
+    return 0
 
 
 @dataclass(frozen=True)
@@ -69,12 +92,13 @@ class View:
 
     @property
     def completed(self):
-        """Completed tasks still signalled on the orb, excluding native reads."""
+        """Completions remaining after reads in Codex or the floating conversation."""
         return self.counts[0] if self.counts else sum(item.completed for item in self.items)
 
     @property
     def running(self):
-        return self.counts[1] if self.counts else sum(item.status == "running" for item in self.items)
+        return self.counts[1] if self.counts else sum(
+            item.status == "running" and item.activity not in activity.REQUESTS for item in self.items)
 
 
 def project(identity, profile, catalog, rows, problem="", language=localization.DEFAULT):
@@ -94,7 +118,8 @@ def project(identity, profile, catalog, rows, problem="", language=localization.
         # The orb has no conversation targets. Neither sorting the catalog nor
         # publishing its names is necessary until someone opens the list.
         completed = sum(int(row.get("signals", row.get("completed", 0))) for row in rows.values())
-        running = sum(row.get("status") == "running" for row in rows.values())
+        running = sum(row.get("status") == "running" and row.get("activity") not in activity.REQUESTS
+                      for row in rows.values())
         return View(owner, True, True, tuple(prefs["position"] or ()),
                     problem=bool(problem), counts=(completed, running), options=options,
                     chat_size=chat_size, total=total, waiting=waiting, language=language)
@@ -121,7 +146,7 @@ def project(identity, profile, catalog, rows, problem="", language=localization.
         if row.get("flag") and status not in ("aborted", "error", "running"):
             status = "attention"
         items.append(Item(tid, name, model, combo, status, int(row.get("signals", row.get("completed", 0))),
-                          row.get("context", ""), row.get("activity", "")))
+                          row.get("context", ""), row.get("activity", ""), state_start(row)))
     return View(owner, True, prefs["compact"], tuple(prefs["position"] or ()),
                 tuple(items), bool(problem), options=options, chat_size=chat_size, total=total, waiting=waiting, language=language)
 
@@ -214,7 +239,8 @@ def anchored(work, size, position):
 class Layout:
     """Drawing and hit testing share logical pixels and one immutable page."""
 
-    def __init__(self, view, page=0, available=1024, mode=None, chat_size=(), upcoming=None):
+    def __init__(self, view, page=0, available=1024, mode=None, chat_size=(), upcoming=None,
+                 question=False):
         self.view = view
         self.mode = mode or ("orb" if view.compact else "list")
         self.limit = max(1, min(MAX_ROWS, (available - HEADER - FOOTER) // ROW))
@@ -222,9 +248,20 @@ class Layout:
         self.page = min(max(page, 0), self.pages - 1)
         start = self.page * self.limit
         self.items = view.items[start:start + self.limit] if self.mode == "list" else ()
+        self.elapsed, self.next_tick = (), 0
+        if self.items and not view.problem:
+            now = int(time.time())
+            self.elapsed = tuple(elapsed_text(item.since, bool(item.activity), view.language, now)
+                                 for item in self.items)
+            self.next_tick = min((now + 60 - (now - item.since) % 60 for item in self.items
+                                  if item.since), default=0)
         n = max(1, min(self.limit, len(view.items)))
         self.width, self.height = PAGES.get(self.mode, (WIDTH, HEADER + n * ROW + FOOTER))
         self.upcoming = upcoming if self.mode == "alert" else None
+        self.question = self.mode == "alert" and question
+        if self.question:
+            self.height += 22  # Two readable lines, same width as the normal card.
+        self.card_height = self.height
         if self.upcoming:
             self.height += NEXT_HEIGHT
         if self.mode == "chat":
@@ -236,7 +273,7 @@ class Layout:
         if self.mode == "orb":
             return "expand"
         if self.mode == "alert":
-            if self.upcoming and y >= PAGES["alert"][1]:
+            if self.upcoming and y >= self.card_height:
                 return "nextAlert"
             if x >= self.width - 37 and y < 41:
                 return "collapse"

@@ -1,6 +1,6 @@
 """Per-account, memory-only notifications for human-visible Codex messages."""
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 from copy import copy
 import sqlite3
@@ -10,7 +10,7 @@ import uuid
 import activity
 import history
 import typography
-from messages import STARTS, ENDS, STOPPED, child_event, identifier, terminal_status, visible
+from messages import STARTS, ENDS, STOPPED, child_event, event_time, identifier, terminal_status, visible
 
 QUIET_MODES = ("auto", "always", "never")
 DEFAULTS = dict(enabled=True, mode="B", seconds=6, corner="br", preview=False,
@@ -135,8 +135,10 @@ class Cursor:
 
     def __init__(self, offset, row):
         self.offset = offset
+        self.generation = object()
         self.rewound = self.lifecycle = False
         self.turn = identifier(row.get("turn_id"))
+        self.started_at = row.get("turn_started", 0)
         self.ended = set()
         self.children = set()
         self.child_scope = set()
@@ -166,7 +168,7 @@ class Cursor:
         label = self.requests.label
         return (self.turn, label, self.requests.group) if label else None
 
-    def parse(self, events, mode, row, *, updates=False):
+    def parse(self, events, mode, row, *, updates=False, preview=False):
         batch = deque(maxlen=LIMIT)
         previous = self.request
         self.rewound = self.lifecycle = False
@@ -178,7 +180,9 @@ class Cursor:
                 # Withdraw invalidated cards. A past completion is still a past event.
                 batch.clear()
                 self.rewound = self.lifecycle = True
+                self.generation = object()
                 self.turn, self.final, self.last = "", "", None
+                self.started_at = 0
                 self.requests = activity.Requests()
                 self.child_scope.clear()
                 continue
@@ -196,7 +200,8 @@ class Cursor:
             if kind in activity.DIRECT or kind in (activity.ASYNC, "_request_result"):
                 if (updates and mode != "off" and self.turn and self.turn not in self.ended
                         and (turn == self.turn or (not turn and not self.child_scope))):
-                    self.requests.consume(payload)
+                    title = payload.get("question_title", "") if preview and kind == "request_user_input" else ""
+                    self.requests.consume(payload, title)
                 continue
             if kind in STOPPED + ENDS:
                 # Require a positive terminal event with its own identity. A final
@@ -226,6 +231,7 @@ class Cursor:
                     self.checked = None
                 if self.turn == turn:
                     self.final = ""
+                    self.started_at = 0
                     self.requests = activity.Requests()
                     self.child_scope.clear()
                 continue
@@ -234,6 +240,10 @@ class Cursor:
                 if turn != self.turn:
                     self.requests = activity.Requests()
                     self.child_scope.clear()
+                    self.started_at = 0
+                if kind in STARTS and not self.started_at:
+                    self.started_at = (event_time(payload.get("started_at"))
+                                       or event_time(payload.get("_recorded_at")) or int(time.time()))
                 self.turn, self.last, self.final = turn, None, ""
             if mode == "off":
                 continue
@@ -241,7 +251,9 @@ class Cursor:
                     and (key := activity.published(payload))):
                 # The async card and its tool acknowledgement share one call ID.
                 # Never treat its text as a final answer or progress preview.
-                self.requests.consume(dict(type="_published_question", call_id=key))
+                title = activity.question_title(payload["item"]) if preview else ""
+                self.requests.consume(dict(type="_published_question", call_id=key,
+                                           _recorded_at=payload.get("_recorded_at")), title)
                 continue
             item = visible(payload)
             if not item:
@@ -278,7 +290,7 @@ class Cursor:
                 batch.append((PROGRESS, clip(text), source))
         # A request answered or superseded within the same scan never flashes.
         if self.request and self.request != previous and updates and mode != "off":
-            batch.append((self.requests.label, "", self.turn))
+            batch.append((self.requests.label, self.requests.title, self.turn))
         return batch
 
 
@@ -328,17 +340,36 @@ class Inbox:
             self.post("settled", (self.owner, (tid, turn)))
 
     def apply_settings(self, rows, config):
+        if not config["preview"]:
+            self.recent = deque((replace(n, text="") if n.kind == activity.QUESTION and n.text else n
+                                 for n in self.recent), maxlen=LIMIT)
         for tid, cur in self.cursors.items():
+            if not config["preview"]:
+                cur.requests.titles.clear()
             if not updates_for(config, tid):
                 if cur.request:
                     self.settle(tid, cur.turn)
                 cur.requests = activity.Requests()
                 if tid in rows:
                     rows[tid]["activity"] = ""
+                    rows[tid]["state_since"] = cur.started_at
 
     def light_only(self, config):
         return (config["quiet"] == "always" or
                 (config["quiet"] == "auto" and bool(self.fullscreen and self.fullscreen())))
+
+    def mark_read(self, row, turns):
+        """Withdraw these exact turns locally. Never write a Codex read receipt."""
+        tid = row["id"]
+        cur = self.cursors[tid]
+        cur.signals.difference_update(turns)
+        cur.watching.difference_update(turns)
+        row["signals"] = len(cur.signals)
+        # Viewing a result is never an answer to an open request.
+        self.recent = deque((n for n in self.recent if n.tid != tid or n.turn_id not in turns
+                             or n.kind in activity.REQUESTS), maxlen=LIMIT)
+        if self.post:
+            self.post("read", (self.owner, (tid, frozenset(turns))))
 
     def reconcile(self, row, boundary):
         """Withdraw native reads even when no new bytes were appended to the log."""
@@ -349,18 +380,15 @@ class Inbox:
             read, resolved = boundary.covered(tid, cur.watching)
             cur.checked = boundary if resolved else None
             if read:
-                cur.signals.difference_update(read)
-                cur.watching.difference_update(read)
-                # Seeing a turn is not an answer to its open question. Requests
-                # settle on an answer, a tool result or an actual turn boundary.
-                self.recent = deque((n for n in self.recent
-                                     if n.tid != tid or n.turn_id not in read
-                                     or n.kind in activity.REQUESTS), maxlen=LIMIT)
-                if self.post:
-                    # Include cards still on screen or queued after recent history overflow.
-                    self.post("read", (self.owner, (tid, frozenset(read))))
+                self.mark_read(row, read)
         row["signals"] = len(cur.signals) if cur else 0
         row["activity"] = cur.requests.label if cur else ""
+        running = (cur and cur.turn and cur.turn not in cur.ended and row.get("status") == "running"
+                   and row.get("turn_id") == cur.turn)
+        if running and row.get("turn_started"):
+            cur.started_at = row["turn_started"]
+        row["state_since"] = (cur.requests.since.get(cur.requests.current, 0) if row["activity"]
+                              else cur.started_at if running else 0)
         return read
 
     def observe(self, row, end, config, boundary=None):
@@ -368,8 +396,17 @@ class Inbox:
         old = self.cursors.get(tid)
         previous = old.request if old else None
         fresh = self._advance(row, end, config)
-        if previous and previous != self.cursors[tid].request:
+        cur = self.cursors.get(tid)
+        if previous and previous != cur.request:
             self.settle(tid, previous[0])
+        elif previous and old.requests.title != cur.requests.title:
+            # An acknowledgement may precede the published title. Update the
+            # existing card without changing its key or reopening a dismissed one.
+            for i, note in enumerate(self.recent):
+                if note.tid == tid and note.turn_id == cur.turn and note.kind == activity.QUESTION:
+                    self.recent[i] = replace(note, text=cur.requests.title)
+                    self.post("questionPreview", self.recent[i])
+                    break
         read = self.reconcile(row, boundary)
         audible, quiet = False, None
         for kind, text, turn in fresh:
@@ -431,7 +468,8 @@ class Inbox:
         try:
             tracking = {"requests": tuple(cur.requests.pending)} if cur.requests.pending else {}
             events = history.notice_events(tid, self.owner, old.offset, end, **tracking)
-            fresh = cur.parse(events, mode, row, updates=updates_for(config, tid))
+            fresh = cur.parse(events, mode, row, updates=updates_for(config, tid),
+                              preview=config["preview"])
         except (OSError, sqlite3.Error, history.HistoryError):
             return ()
         except (ValueError, KeyError, TypeError):

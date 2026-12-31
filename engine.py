@@ -344,7 +344,7 @@ class Engine:
                                                boundaries.get(tid))
                 # The quick poll may be the only scan between a question and
                 # its answer. Publish its clickable state in the same transaction.
-                for field in ("completed", "signals", "activity"):
+                for field in ("completed", "signals", "activity", "state_since"):
                     self.rows[tid][field] = sample[field]
                 if cursors[tid].offset == end and cursors[tid].lifecycle:
                     refresh.append(tid)
@@ -362,7 +362,13 @@ class Engine:
                 return {"error": self.error}
             # Detach the response before releasing the lock.
             # Only the local account key is needed to reject stale browser actions.
-            data = dict(self.profile, account={"id": self.identity["id"]}, rows=list(self.rows.values()),
+            now = int(time.time())
+            # Keep labels localizable when the dashboard language changes between polls.
+            def label(key, **values):
+                return [key, values]
+            rows = [dict(row, elapsed=switcher.elapsed_text(switcher.state_start(row),
+                         bool(row.get("activity")), label, now)) for row in self.rows.values()]
+            data = dict(self.profile, account={"id": self.identity["id"]}, rows=rows,
                         catalog=list(self.catalog.values()), synced=self.synced,
                         problem=self.problem, rev=self.revision,
                         keyError=self.key_error or self.keys.warning,
@@ -397,6 +403,7 @@ class Engine:
                 require(who["id"] == owner, "账号已切换，请在平台设置中重新核验")
                 permitted()
                 result = rounds.read_turn(tid, owner, before)
+                result.pop("turn_id", None)  # Native view receipts stay out of the web API.
             except history.HistoryError as exc:
                 raise Invalid(str(exc)) from None
             except account.AccountError:
@@ -477,6 +484,8 @@ class Engine:
         with self.lock:
             permitted()
             active = self.identity
+            cursor = self.inbox.cursors.get(tid)
+            generation = cursor.generation if cursor else None
         try:
             require(account.get_account(active=active)["id"] == owner,
                     "账号已切换，请重新核验。")
@@ -498,24 +507,54 @@ class Engine:
             for item in snapshot["messages"]:
                 if item["role"] in labels and item["text"].strip():
                     parts.append((labels[item["role"]] + "\n" + item["text"].strip(), False))
+        has_reply = any(part.startswith("Codex\n") for part, _ in parts)
         if not parts:
             if current.get("prompt"):
                 parts.append(("你\n" + current["prompt"], current.get("prompt_cut")))
             if current.get("preview"):
                 parts.append(("Codex\n" + current["preview"], current.get("more")))
-        if note.text and not any(note.text in part for part, _ in parts):
+                has_reply = current.get("reply_kind") == "assistant"
+        previous_result = (note.kind == notices.COMPLETE and note.turn_id
+                           and note.turn_id != current.get("turn_id"))
+        if note.text and (previous_result or not any(note.text in part for part, _ in parts)):
             parts.insert(0, ("提醒 · " + note.kind + "\n" + note.text, note.text.endswith("…")))
         if not parts:
             parts.append(("暂无公开回复，可以在下方输入消息。", False))
         sections = []
-        text, refs, _ = references.orb_text(parts, current.get("cwd", ""), sections=sections,
-                                            translate=self.language)
+        text, refs, clipped = references.orb_text(parts, current.get("cwd", ""), sections=sections,
+                                                  translate=self.language)
         text, refs, styles = typography.orb(text, refs, sections)
         with self.lock:
             permitted()
             self.links.authorize(refs, current, owner, native=True)
-            return dict(content=text, refs=refs, styles=styles, title=current["title"], model=current.get("model", ""),
-                        expected=context_key(current), rev=self.revision)
+            view = dict(content=text, refs=refs, styles=styles, title=current["title"],
+                        model=current.get("model", ""), expected=context_key(current), rev=self.revision)
+            # Fetching is not reading. Give the native reader one specific, already
+            # signalled turn to acknowledge only after the content reaches the screen.
+            turn = current.get("turn_id")
+            if previous_result:
+                turn = note.turn_id if note.text and not clipped else None
+            elif (current.get("status") != "completed" or not snapshot
+                  or (snapshot.get("turn_id") and snapshot["turn_id"] != turn)
+                  or not (has_reply or (note.kind == notices.COMPLETE and note.text and not clipped))):
+                turn = None
+            cur = self.inbox.cursors.get(tid)
+            if (turn and cur and cur.generation is generation and turn in cur.signals
+                    and snapshot and not snapshot.get("partial") and not snapshot.get("skipped")):
+                view["receipt"] = (generation, turn)
+            return view
+
+    def viewed_result(self, owner, tid, receipt):
+        """An old window must not acknowledge a later turn or a reattached account."""
+        with self.lock:
+            generation, turn = receipt
+            cur = self.inbox.cursors.get(tid)
+            if (not self.identity or owner != self.identity["id"] or self.stop.is_set()
+                    or tid not in self.rows or not cur or cur.generation is not generation
+                    or turn not in cur.signals):
+                return
+            self.inbox.mark_read(self.rows[tid], {turn})
+            self.publish_floating()
 
     def quick_follow(self, note, ref):
         """Open only a signed destination issued to this local conversation."""

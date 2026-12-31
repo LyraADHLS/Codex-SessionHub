@@ -69,6 +69,8 @@ def _events(stream, end, flags, event_types=EVENT_TYPES, *, signals=False, reque
             if (isinstance(row, dict) and row.get("type") == "event_msg"
                     and isinstance(row.get("payload"), dict)):
                 payload = row["payload"]
+                stamp = row.get("timestamp")
+                stamp = stamp if isinstance(stamp, str) else ""
                 if signals and identifier(payload.get("type")) in activity.DIRECT:
                     # Approval event bodies can include commands and paths.
                     if child_event(payload, identifier(payload.get("turn_id"))):
@@ -77,10 +79,12 @@ def _events(stream, end, flags, event_types=EVENT_TYPES, *, signals=False, reque
                     if (isinstance(key, str) and key.isascii() and 0 < len(key) <= 256
                             and len(tracked) < 64):
                         tracked.add(key)
-                        yield dict(type=payload["type"], call_id=key, turn_id=payload.get("turn_id")), ""
+                        request = dict(type=payload["type"], call_id=key, turn_id=payload.get("turn_id"))
+                        if payload["type"] == "request_user_input":
+                            request["question_title"] = activity.question_title(payload)
+                        yield request, stamp
                     continue
-                stamp = row.get("timestamp")
-                yield row["payload"], stamp if isinstance(stamp, str) else ""
+                yield payload, stamp
         except (ValueError, RecursionError):
             flags["skipped"] += 1
 
@@ -98,8 +102,10 @@ def notice_events(tid, owner, start, end, *, positions=False, requests=()):
         if stream.read(1) != b"\n":
             raise HistoryError("消息边界已变化")
         flags = {"skipped": 0}
-        for payload, _ in _events(stream, end, flags, EVENT_TYPES + extra + activity.EVENTS,
-                                  signals=True, requests=requests):
+        for payload, stamp in _events(stream, end, flags, EVENT_TYPES + extra + activity.EVENTS,
+                                      signals=True, requests=requests):
+            if stamp:
+                payload["_recorded_at"] = stamp
             yield (stream.tell(), payload) if positions else payload
         if flags.get("partial"):
             raise HistoryError("消息仍在写入")

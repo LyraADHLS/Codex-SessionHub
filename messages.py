@@ -1,4 +1,6 @@
 """Shared extraction of human-visible events for both previews and history."""
+from datetime import datetime
+import time
 
 STARTS = ("task_started", "turn_started")
 ENDS = ("task_complete", "turn_complete")
@@ -8,6 +10,21 @@ STOPPED = ("task_aborted", "turn_aborted", "turn_failed", "task_failed",
 
 def identifier(value):
     return value.strip() if isinstance(value, str) else ""
+
+
+def event_time(value):
+    """Accept an explicit Unix time or a clock with a timezone. Never infer from file age."""
+    if isinstance(value, str) and len(value) <= 64:
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            value = parsed.timestamp() if parsed.tzinfo else 0
+        except (ValueError, OSError, OverflowError):
+            return 0
+    if type(value) not in (float, int):
+        return 0
+    if 10**12 <= value < 10**13:
+        value /= 1000
+    return int(value) if 946684800 <= value <= time.time() + 5 else 0
 
 
 def child_event(payload, turn):

@@ -27,7 +27,7 @@ The Chinese interface labels are source keys. Add their English text to [web/en.
 
 ## 本地验证
 
-在 Windows 上打开仓库根目录。运行程序只依赖 Python 标准库。前端测试还需要能运行 `node --test` 的 Node.js。1.22.0 本地验证环境为 Windows 11、Python 3.13.5、Node.js 24.21.0、Codex CLI 0.180.0-alpha.5.1。
+在 Windows 上打开仓库根目录。运行程序只依赖 Python 标准库。前端测试还需要能运行 `node --test` 的 Node.js。1.23.0 本地验证环境为 Windows 11、Python 3.13.5、Node.js 24.21.0、Codex CLI 0.180.0-alpha.5.1。
 
 先跑不依赖真实账号的测试。使用合成消息、临时目录和模拟队列，部分用例会创建隐藏的 Windows 控件或使用本机回环端口。
 

@@ -1,4 +1,5 @@
 """Exercise full-screen transitions without a game, live account or real popup."""
+from dataclasses import replace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -35,6 +36,64 @@ class RecapTests(unittest.TestCase):
         self.full.return_value = False
         self.p.check_display()
         self.p.check_display()
+
+    def test_question_preview_respects_privacy_and_keeps_next_card_clickable(self):
+        p = self.p
+        self.full.return_value = False
+        note = self.show("q", activity.QUESTION)
+        self.assertEqual((p.layout.question, p.layout.height, p.expires), (True, 92, 0))
+        self.show("b", activity.QUESTION)
+        self.assertEqual(p.layout.hit(185, 79), "read")
+        self.assertEqual(p.layout.hit(185, 105), "nextAlert")
+        canvas = Mock()
+        floatpaint._alert(canvas, Mock(), p.layout, "", p.alert, 1)
+        self.assertIn("private body", [c.args[0] for c in canvas.text.call_args_list])
+        p.receive("settings", ("demo", notices.settings(dict(preview=False))))
+        self.assertFalse(p.layout.question)
+        self.assertEqual(p.layout.hit(185, 79), "nextAlert")
+        p.receive("questionPreview", note)
+        self.assertFalse(p.alert[0].text or p.alerts[0][0].text)
+        self.assertEqual(p.expires, 0)
+
+    def test_late_question_title_updates_only_the_matching_card_without_reopening(self):
+        p = self.p
+        self.full.return_value = False
+        note = self.show("q", activity.QUESTION)
+        second = self.show("b", activity.QUESTION)
+        p.receive("questionPreview", replace(note, owner="someone-else", text="other"))
+        self.assertEqual(p.alert[0], note)
+        p.receive("questionPreview", replace(second, text="which file?"))
+        self.assertEqual(p.alerts[0][0].text, "which file?")
+        p.receive("questionPreview", replace(note, text=""))
+        self.assertFalse(p.layout.question)
+        p.receive("questionPreview", note)
+        self.assertTrue(p.layout.question)
+        p.click("collapse")
+        p.receive("questionPreview", note)
+        self.assertEqual((p.mode, p.alert), ("orb", None))
+
+    def test_elapsed_refresh_only_when_displayed_minutes_change(self):
+        p = self.p
+        now = 1800000000
+        rows = (sw.Item("a", "alpha", "m", "", "running", 0, since=now - 119),
+                sw.Item("b", "beta", "m", "", "running", 0, activity=activity.QUESTION,
+                        since=now - 3900))
+        p.engine.floating_view = sw.View("demo", True, False, items=rows)
+        with patch.object(sw.time, "time", return_value=now) as clock:
+            p.click("expand")
+            p.refresh()
+            self.assertEqual(p.view.running, 1)
+            self.assertEqual(p.layout.elapsed, ("运行 1 分钟", "1 小时 5 分"))
+            self.assertEqual(p.layout.next_tick, now + 1)
+            p.check_display()
+            self.post.assert_not_called()
+            clock.return_value += 1
+            p.check_display()
+            self.assertEqual(p.layout.elapsed[0], "运行 2 分钟")
+            p.enter("orb")
+            clock.return_value += 120
+            p.check_display()
+            self.post.assert_called_once()
 
     def test_just_one_silent_overview_of_pending_requests_and_distinct_turns(self):
         p = self.p

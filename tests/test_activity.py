@@ -70,6 +70,56 @@ class ActivityTests(unittest.TestCase):
     def shown(self):
         return [c.args[1] for c in self.notify.call_args_list if c.args[0] == "show"]
 
+    def test_preview_uses_only_public_title_and_is_cleared_when_disabled(self):
+        self.config["preview"] = True
+        event = question_item("ask")
+        event["item"]["questions"][0]["question"] = "private non-title field"
+        event["item"]["questions"][0]["title"] = "  选择哪一版？\n\u202e "
+        self.append(call("ask"), event, result("ask"))
+        note, _, _ = self.shown()[0]
+        self.assertEqual(note.text, "选择哪一版？")
+        self.assertNotIn("private", repr(note))
+        self.assertEqual(note.summary(False)["text"], "")
+        self.assertEqual(note.summary(True)["text"], note.text)
+        self.inbox.apply_settings({"room": self.row}, notices.settings())
+        self.assertEqual(self.inbox.find(note.key).text, "")
+        self.assertFalse(self.inbox.cursors["room"].requests.titles)
+        self.assertEqual(self.row["activity"], activity.QUESTION)
+
+    def test_delayed_title_updates_same_key_and_next_pending_question_replaces_it(self):
+        self.config["preview"] = True
+        self.append(call("ask"), result("ask"))
+        note = self.shown()[0][0]
+        self.assertEqual(note.text, "")
+        question = question_item("ask")
+        question["item"]["questions"][0]["title"] = "First?"
+        self.append(question)
+        amended = self.inbox.find(note.key)
+        self.assertEqual(amended.text, "First?")
+        self.notify.assert_any_call("questionPreview", amended)
+        question = question_item("another")
+        question["item"]["questions"][0]["title"] = "Second?"
+        self.append(question)
+        self.assertEqual(self.inbox.find(note.key).text, "First?")
+        self.append(reply("ask"))
+        self.assertEqual(self.inbox.find(note.key).text, "Second?")
+        self.assertEqual(len(self.shown()), 1)
+        self.append(reply("another"))
+        self.assertIsNone(self.inbox.find(note.key))
+
+    def test_direct_question_and_permission_have_distinct_preview_rules(self):
+        self.config["preview"] = True
+        self.append(record("request_user_input", call_id="direct", turn_id="main",
+                           questions=[{"header": "private", "question": "Use the blue cover?",
+                                       "options": ["private"]}], arguments="private"))
+        self.assertEqual(self.inbox.recent[0].text, "Use the blue cover?")
+        self.append(record("function_call_output", call_id="direct", output="private"))
+        self.append(record("request_permissions", call_id="approve", turn_id="main",
+                           questions=[{"title": "private"}], command="private"))
+        self.assertEqual(self.inbox.recent[0].text, "")
+        self.assertNotIn("private", repr(self.shown()))
+        self.assertEqual(len(activity.question_title(dict(questions=[dict(title="x"*500)]))), 160)
+
     def test_separate_appends_match_only_the_accepted_question_and_its_answer(self):
         self.assertFalse(self.append(call("first")))
         self.assertFalse(self.append(result("other"), call("unrelated", "other_tool")))

@@ -3,6 +3,7 @@ import ctypes as C
 import math
 import queue
 from collections import deque
+from dataclasses import replace
 import time
 import threading
 from ctypes import wintypes as W
@@ -20,6 +21,7 @@ from switcher import (OPTIONS, WIDTH, HEADER, ROW, FOOTER, PAGES, CHAT_MIN, Chat
 _WARNING_TIMER, _SPARK_TIMER, _ALERT_TIMER, _GLOW_TIMER = 1, 2, 3, 4
 SPARK_SECONDS = .42
 _WM_PAINT, _WM_CLOSE, _WM_ERASEBKGND = 15, 16, 20
+_WM_ACTIVATE = 6
 _WM_MOUSEACTIVATE, _WM_SETCURSOR = 33, 32
 _MOVE, _DOWN, _UP, _WHEEL, _LEAVE = 0x200, 0x201, 0x202, 0x20A, 0x2A3
 _TIMER, _CAPTURECHANGED, _CANCEL = 0x113, 0x215, 0x1F
@@ -134,6 +136,8 @@ class Panel:
                     self.engine.open_request(owner, data["key"])
                 elif action == "clearCount":
                     self.engine.clear_completed(owner)
+                elif action == "seen":
+                    self.engine.viewed_result(owner, **data)
                 elif action == "language":
                     self.engine.set_language(data["mode"])
                 elif action == "option":
@@ -143,7 +147,8 @@ class Panel:
                 ok = True
             except Exception:
                 ok = False
-            tray.post_notice("applied", (owner, action, data, ok))
+            if action != "seen":
+                tray.post_notice("applied", (owner, action, data, ok))
 
     def _submit(self, action="window", **data):
         if not self.view.owner and action != "language":
@@ -235,6 +240,9 @@ class Panel:
 
     def check_display(self):
         """Engine thread, after reconciling reads. No extra timer or UI work."""
+        layout = self.layout
+        if layout.next_tick and time.time() >= layout.next_tick:
+            tray.post_notice("elapsed", layout)
         watch = self._watch
         if not watch:
             return
@@ -372,6 +380,10 @@ class Panel:
         """All message, settings and worker events are delivered on the HWND thread."""
         if kind == "screen":
             self.screen_changed(data)
+        elif kind == "elapsed":
+            if self.mode == "list" and self.layout is data and not self.dragged:
+                self.layout = Layout(self.view, data.page, self.available, "list")
+                self.redraw()
         elif kind == "reveal":
             self.reveal()
         elif kind == "settings_page":
@@ -387,6 +399,16 @@ class Panel:
             self.alerts.clear()
         elif kind == "result":
             self.chat.finish(*data)
+        elif kind == "questionPreview" and data.owner == self.owner:
+            def updated(entry):
+                note, prefs = entry
+                if note.kind == activity.QUESTION and note.key == data.key and prefs["preview"]:
+                    return data, prefs
+                return entry
+            self.alerts = deque(map(updated, self.alerts), maxlen=notices.LIMIT)
+            if self.alert and (entry := updated(self.alert)) != self.alert:
+                self.alert = entry
+                self._bounds(self.pin, self.page)
         elif kind == "applied":
             owner, action, values, ok = data
             if action == "language":
@@ -442,6 +464,8 @@ class Panel:
                         return None
                     remaining = frozenset(filter(retained, note.signals))
                     return notices.Recap(remaining) if remaining else None
+                if kind == "settings" and not value["preview"] and note.kind == activity.QUESTION:
+                    note = replace(note, text="")
                 return note if retained(note) else None
 
             if self.deferred:
@@ -558,7 +582,10 @@ class Panel:
             self.available = int((work[3] - work[1]) / scale)
             chat = self.mode == "chat"
             desired = fit_chat(self.chat_size, work, scale) if chat else ()
-            self.layout = Layout(self.view, page, self.available, self.mode, desired, self.upcoming())
+            question = bool(self.alert and self.alert[0].kind == activity.QUESTION
+                            and self.alert[1]["preview"] and self.alert[0].text)
+            self.layout = Layout(self.view, page, self.available, self.mode, desired, self.upcoming(),
+                                 question=question)
             size = (round(self.layout.width * scale), round(self.layout.height * scale))
             if moving or stretching:
                 origin = position
@@ -910,8 +937,14 @@ class Panel:
             try:
                 if dc and self.size:
                     self.paint(dc)
+                    if self.mode == "chat":
+                        self.chat.acknowledge()
             finally:
                 self.u.EndPaint(self.hwnd, C.byref(paint))
+        elif msg == _WM_ACTIVATE and (w & 0xffff) and self.mode == "chat":
+            # A background refresh becomes readable when the user returns.
+            self.redraw()
+            return self.u.DefWindowProcW(self.hwnd, msg, w, l)
         elif msg in (0x133, 0x138) and self.mode == "chat":
             return self.chat.field_color(w, l)
         elif (msg == 0x111 and w >> 16 == 0x300 and self.mode == "chat"

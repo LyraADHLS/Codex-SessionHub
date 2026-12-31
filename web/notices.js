@@ -143,10 +143,10 @@ const SessionHubNotices = (() => {
     if (!modal.open || !$("#noticePane")) return;
     $("#ntCount").textContent = notes.length;
     const list = $("#ntList"),
-      fingerprint =
-        notes.map((n) => n.key).join() + "/" + s.notifications.preview;
-    if (list.dataset.shown === fingerprint) return;
-    list.dataset.shown = fingerprint;
+      fingerprint = JSON.stringify(notes.map((n) => [n.key, n.text]));
+    // A public question may acquire its title after the initial notification.
+    if (list.shown === fingerprint) return;
+    list.shown = fingerprint;
     list.innerHTML =
       notes.map(recent).join("") ||
       '<div class="ntEmpty">' +

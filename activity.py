@@ -2,8 +2,9 @@
 from collections import deque
 import json
 import re
+import time
 
-from messages import identifier
+from messages import event_time, identifier
 
 QUESTION, PERMISSION = "有新提问", "有授权请求"
 FAILED, INTERRUPTED = "任务失败", "任务中断"
@@ -100,17 +101,35 @@ def published(payload):
             return key
 
 
+def question_title(item):
+    """Use only a public, structured question. Never inspect arguments or option text."""
+    questions = item.get("questions")
+    if not isinstance(questions, list) or not questions or not isinstance(questions[0], dict):
+        return ""
+    q = questions[0]
+    label = identifier(q.get("title"))
+    if item.get("type") == "request_user_input":
+        label = identifier(q.get("question")) or label
+    # Plain text only. Screen controls and bidi overrides don't belong on an alert.
+    label = re.sub(r"[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069\ud800-\udfff]", " ", label[:512])
+    label = " ".join(label.split())
+    return label if len(label) <= 160 else label[:159] + "…"
+
+
 class Requests:
     """One non-repeating indicator for the current main turn's open requests."""
 
     def __init__(self):
         self.pending = {}
+        self.since = {}
+        self.titles = {}
         self.seen = deque(maxlen=128)
         self.group = ""
 
     def staged(self):
         other = Requests()
         other.pending, other.seen = self.pending.copy(), self.seen.copy()
+        other.since, other.titles = self.since.copy(), self.titles.copy()
         other.group = self.group
         return other
 
@@ -118,7 +137,21 @@ class Requests:
     def label(self):
         return next((kind for kind in REQUESTS if kind in self.pending.values()), "")
 
-    def consume(self, payload):
+    @property
+    def current(self):
+        label = self.label
+        return next((k for k, kind in self.pending.items() if kind == label), "")
+
+    @property
+    def title(self):
+        return self.titles.get(self.current, "")
+
+    def remove(self, key):
+        self.pending.pop(key, None)
+        self.since.pop(key, None)
+        self.titles.pop(key, None)
+
+    def consume(self, payload, title=""):
         kind = payload.get("type")
         key = identifier(payload.get("call_id")) or identifier(payload.get("id"))
         if not key or len(key) > 256 or not key.isascii():
@@ -128,7 +161,7 @@ class Requests:
             if self.pending.get(key) in (ASYNC, QUESTION) and payload.get("accepted") is True:
                 self.pending[key] = QUESTION
             else:
-                self.pending.pop(key, None)
+                self.remove(key)
         elif kind == "_published_question" and self.pending.get(key) == ASYNC:
             self.pending[key] = QUESTION
         elif (kind in (ASYNC, "_published_question") or kind in DIRECT) and key not in self.seen:
@@ -136,18 +169,23 @@ class Requests:
                 return
             self.seen.append(key)
             self.pending[key] = QUESTION if kind == "_published_question" else DIRECT.get(kind, ASYNC)
+        if self.pending.get(key) in REQUESTS:
+            if key not in self.since:
+                self.since[key] = event_time(payload.get("_recorded_at")) or int(time.time())
+            if title and self.pending[key] == QUESTION:
+                self.titles[key] = title
         if self.label != previous:
-            self.group = key if self.label else ""
+            self.group = self.current
 
     def answer(self, text, *, typed=False):
         previous = self.label
         for key in answered(text):
             if self.pending.get(key) in (ASYNC, QUESTION):
-                self.pending.pop(key, None)
+                self.remove(key)
         # A plain, client-authored reply carries no question ID. Retire only
         # a single unambiguous question indicator, never an approval request.
         if (typed and len(self.pending) == 1 and self.label == QUESTION
                 and isinstance(text, str) and text.strip() and not text.lstrip().startswith("<")):
-            self.pending.clear()
+            self.remove(self.current)
         if self.label != previous:
-            self.group = next((k for k, v in self.pending.items() if v == self.label), "")
+            self.group = self.current

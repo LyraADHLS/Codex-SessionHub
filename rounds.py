@@ -101,7 +101,7 @@ def _index(home, tid, stream, floor, size, before):
         # Offset of the preceding completed turn allows a safe read acknowledgement
         # even when metadata records occur between consecutive turns.
         covered = previous if type(previous) is int and floor <= previous <= start else start
-        return dict(messages=messages[::-1], start=start, earlier=len(turns) > 1,
+        return dict(messages=messages[::-1], turn_id=turn, start=start, earlier=len(turns) > 1,
                     covered=covered, partial=False, skipped=0, clipped=clipped)
 
 
@@ -188,7 +188,8 @@ def _tail(stream, floor, stop):
         clipped = True
         messages = messages[drop:]
     earlier = bool(start_index) or first > floor
-    return dict(messages=messages, start=start, earlier=earlier and start > floor,
+    turn = chosen[0][0].get("turn_id") if marker is not None else None
+    return dict(messages=messages, turn_id=turn, start=start, earlier=earlier and start > floor,
                 covered=start if earlier else floor, clipped=clipped, **flags)
 
 

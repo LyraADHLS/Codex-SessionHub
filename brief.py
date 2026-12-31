@@ -5,7 +5,7 @@ import re
 import sqlite3
 from contextlib import closing
 
-from messages import message_text
+from messages import event_time, message_text
 
 # Explicit requests only. A question mark alone is weak evidence, especially
 # in code, fiction, links, quoted instructions or an optional follow-up.
@@ -70,18 +70,40 @@ def request_text(text, limit=500):
     return text[:limit]
 
 
+def _index_path(home):
+    paths = [(int(m[1]), p) for p in home.glob("thread_history_*.sqlite")
+             if (m := re.fullmatch(r"thread_history_(\d+)\.sqlite", p.name))]
+    if not paths:
+        return
+    path = max(paths)[1].resolve()
+    if path.parent == home:
+        return path
+
+
+def started(home, tid, turn):
+    """One indexed lookup when the start of a running turn predates the bounded tail."""
+    try:
+        path = _index_path(home)
+        if path:
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=.05)) as db:
+                db.set_progress_handler(lambda: 1, 75000)
+                row = db.execute("SELECT started_at FROM thread_turns WHERE thread_id=? AND turn_id=?",
+                                 (tid, turn)).fetchone()
+                if row:
+                    return event_time(row[0])
+    except (sqlite3.Error, OSError, ValueError, RuntimeError):
+        pass
+    return 0
+
+
 def indexed(home, tid, turn, need_reply):
     """Fast fallback when a large tool result pushed a prompt out of the tail.
 
     Read only the last public user item and, if missing, the same turn's reply.
     An absent index, old schema or a lagging projection is never a status signal.
     """
-    paths = [(int(m[1]), p) for p in home.glob("thread_history_*.sqlite")
-             if (m := re.fullmatch(r"thread_history_(\d+)\.sqlite", p.name))]
-    if not paths:
-        return "", "", ""
-    path = max(paths)[1].resolve()
-    if path.parent != home:
+    path = _index_path(home)
+    if not path:
         return "", "", ""
     prompt, reply, phase = "", "", ""
     try:

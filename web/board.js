@@ -66,7 +66,7 @@ const SessionHubBoard = (() => {
     }
     function relabel() {
       for (const [id, b] of buttons) b.firstChild.nodeValue = tr(filters[id][0]);
-      buttons.get("news").title = tr("本次完成总数。原会话已读后，悬浮球角标减少，这里保留统计。");
+      buttons.get("news").title = tr("本次完成总数。在 Codex 或悬浮球里查看结果后，角标减少，这里保留统计。");
       buttons.get("focus").title = tr("按原会话提问、受阻提示或异常状态筛选。文字提示可能有误。");
       buttons.get("results").title = tr("查看有链接的对话。点对话标题查看最近一轮。");
       for (const c of cards.values()) c.relabel();
@@ -367,7 +367,7 @@ const SessionHubBoard = (() => {
           el.classList.toggle("attention", attention(r));
           c.context = r.context;
         }
-        get("time").textContent = when(r.updated);
+        get("time").textContent = r.elapsed ? tr(...r.elapsed) : when(r.updated);
         get("time").title = tr("本机记录最后更新于") + " " + time(r.updated, true);
         get(".queued").textContent = r.pending > 0 ? tr("排队") + " " + r.pending : "";
         const read = get('[data-a="history"].quietLink');

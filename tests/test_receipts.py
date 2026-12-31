@@ -1,10 +1,12 @@
 """Only generated messages and SQLite files in a temporary Codex home."""
 from contextlib import closing
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import sqlite3
 import tempfile
+import time
 import unittest
 from unittest.mock import Mock, patch
 
@@ -75,6 +77,101 @@ class ReadSyncTests(unittest.TestCase):
 
     def shown(self):
         return [c.args[1][0] for c in self.post.call_args_list if c.args[0] == "show"]
+
+    def open_result(self, note=None):
+        note = note or notices.make(self.owner, self.e.rows["a"], "最近一轮", "")
+        with patch.object(engine.account, "get_account", return_value=self.e.identity):
+            return self.e.quick_view(note)
+
+    def test_viewed_result_consumes_exact_turn_only_after_display_and_never_writes_back(self):
+        e = self.e
+        self.complete("a", "first", "second")
+        self.complete("b", "second")
+        e.check_signals()
+        old = next(n for n in self.shown() if n.turn_id == "first")
+        before = self.db.read_bytes(), self.log("a").read_bytes()
+        view = self.open_result()
+        self.assertEqual(e.floating_view.completed, 3)
+        receipt = view["receipt"]
+        e.viewed_result("wrong", "a", receipt)
+        e.viewed_result(self.owner, "b", receipt)
+        self.assertEqual(e.floating_view.completed, 3)
+        e.viewed_result(self.owner, "a", receipt)
+        e.viewed_result(self.owner, "a", receipt)
+        e.scan()
+        self.assertEqual(e.inbox.cursors["a"].signals, {"first"})
+        self.assertEqual((e.floating_view.completed, e.floating_view.total), (2, 3))
+        self.assertNotIn("receipt", self.open_result())
+        self.assertEqual((self.db.read_bytes(), self.log("a").read_bytes()), before)
+        self.complete("a", "third")
+        e.check_signals()
+        e.viewed_result(self.owner, "a", self.open_result(old)["receipt"])
+        self.assertEqual(e.inbox.cursors["a"].signals, {"third"})
+        self.assertEqual(e.inbox.cursors["b"].signals, {"second"})
+        self.assertEqual({(n.tid, n.turn_id) for n in e.inbox.recent}, {("a", "third"), ("b", "second")})
+        self.receipt("a", "third")
+        e.check_signals()
+        self.assertEqual((e.floating_view.completed, e.floating_view.total), (1, 4))
+        self.assertNotIn("receipt", e.snapshot())
+
+    def test_local_acknowledgement_is_scoped_to_one_attachment(self):
+        self.complete("a", "one")
+        self.e.check_signals()
+        receipt = self.open_result()["receipt"]
+        self.e.inbox.restrict({"b"})
+        self.e.scan()
+        self.complete("a", "two")
+        self.e.check_signals()
+        self.e.viewed_result(self.owner, "a", (receipt[0], "two"))
+        self.assertEqual(self.e.floating_view.completed, 1)
+        self.append("a", dict(type="task_started", turn_id="three"))
+        self.e.check_signals()
+        self.assertNotIn("receipt", self.open_result())
+        self.assertEqual(self.e.floating_view.completed, 1)
+
+    def test_live_elapsed_time_switches_to_waiting_then_returns_to_original_start(self):
+        start = int(time.time()) - 32 * 60
+        asked = start + 27 * 60
+        self.e.set_language("zh-CN")
+        self.e.set_floating(self.owner, compact=False)
+        def elapsed():
+            key, values = self.e.snapshot()["rows"][0]["elapsed"]
+            return self.e.language(key, **values)
+        self.append("a", dict(type="task_started", turn_id="main", started_at=start))
+        self.e.check_signals()
+        self.assertEqual(self.e.floating_view.items[0].since, start)
+        self.assertEqual(elapsed(), "运行 32 分钟")
+        stale = dict(self.e.rows["a"], turn_id="different")
+        self.e.inbox.reconcile(stale, None)
+        self.assertFalse(stale["state_since"])
+        question = dict(type="item_completed", turn_id="main", item=dict(
+            type="AgentMessage", id="q", delivery="async", questions=[{"title":"Ready?"}]))
+        with self.log("a").open("a", encoding="utf8") as f:
+            f.write(json.dumps(dict(timestamp=datetime.fromtimestamp(asked, timezone.utc).isoformat(),
+                                    type="event_msg", payload=question)) + "\n")
+        self.e.check_signals()
+        self.assertEqual(self.e.floating_view.items[0].since, asked)
+        self.assertEqual(elapsed(), "等待 5 分钟")
+        self.e.set_language("en")
+        self.assertEqual(elapsed(), "Waiting 5m")
+        self.append("a", dict(type="item_completed", turn_id="main", item=dict(
+            type="UserMessage", client_id="reply", content=[{"type": "text", "text": "yes"}])))
+        self.e.check_signals()
+        self.assertEqual(self.e.floating_view.items[0].since, start)
+        self.assertEqual(elapsed(), "Running 32m")
+        self.append("a", dict(type="task_complete", turn_id="main", last_agent_message="done"))
+        self.e.check_signals()
+        self.assertEqual(self.e.floating_view.items[0].since, 0)
+        self.assertEqual(self.e.snapshot()["rows"][0]["elapsed"], "")
+
+    def test_partial_duplicate_or_incomplete_view_cannot_clear_an_unrelated_task(self):
+        self.complete("a", "one")
+        self.e.check_signals()
+        snapshot = engine.rounds.read_turn("a", self.owner)
+        for bad in (dict(turn_id="other"), dict(partial=True), dict(skipped=1)):
+            with patch.object(engine.rounds, "read_turn", return_value=dict(snapshot, **bad)):
+                self.assertNotIn("receipt", self.open_result())
+        self.assertEqual(self.e.floating_view.completed, 1)
 
     def test_live_poll_publishes_clickable_question_and_answer_before_any_board_refresh(self):
         self.append("a", dict(type="task_started", turn_id="main"))

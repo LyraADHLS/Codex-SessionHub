@@ -70,6 +70,31 @@ class ThreadReaderTests(unittest.TestCase):
     def turn(self, before=None):
         return rounds.read_turn("example", self.owner, before)
 
+    def test_running_time_uses_matching_root_start_even_across_restarts(self):
+        start = int(time.time()) - 2400
+        self.append(event("task_started", turn_id="main", started_at=start * 1000),
+                    event("task_started", turn_id="child", parent_turn_id="main", started_at=start + 30),
+                    event("agent_message", phase="commentary", turn_id="main", message="working"))
+        self.assertEqual(self.read()["turn_started"], start)
+        self.append(event("task_started", turn_id="later", started_at=0))
+        self.assertFalse(self.read().get("turn_started"))
+        self.append(dict(timestamp="2024-01-01T00:00:00Z", **event("turn_started", turn_id="now")))
+        self.assertEqual(self.read()["turn_started"], 1704067200)
+
+    def test_long_turn_start_falls_back_to_selected_index_and_never_to_file_mtime(self):
+        start = int(time.time()) - 460
+        self.append(event("task_started", turn_id="main", started_at=start))
+        self.append(dict(type="response_item", payload={"type":"tool", "body":"x"*3072}),
+                    event("agent_message", turn_id="main", message="working", phase="commentary"))
+        with patch.object(threads, "TAIL_LIMIT", 1024):
+            self.assertFalse(self.read().get("turn_started"))
+            with closing(sqlite3.connect(self.home / "thread_history_1.sqlite")) as db:
+                db.execute("CREATE TABLE thread_turns(thread_id TEXT, turn_id TEXT, started_at INTEGER)")
+                db.executemany("INSERT INTO thread_turns VALUES (?,?,?)", [
+                    ("other", "main", start + 2), ("example", "other", start + 1), ("example", "main", start)])
+                db.commit()
+            self.assertEqual(self.read()["turn_started"], start)
+
     def test_background_reuses_only_valid_unchanged_tails(self):
         self.append(event("task_started", turn_id="t"),
                     event("user_message", message="test"),

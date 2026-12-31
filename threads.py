@@ -14,7 +14,7 @@ from pathlib import Path
 
 import brief
 import references
-from messages import ENDS, STOPPED, child_event, terminal_status, visible
+from messages import STARTS, ENDS, STOPPED, child_event, event_time, terminal_status, visible
 from account import fingerprint
 
 
@@ -122,7 +122,25 @@ def list_threads(owner=None):
     return rows
 
 
-def _parse(tail, truncated):
+def _turn_start(lines, turn):
+    for raw in reversed(lines):
+        if len(raw) > 65536:
+            continue
+        head = raw[:512]
+        if b'"task_started"' not in head and b'"turn_started"' not in head:
+            continue
+        try:
+            record = json.loads(raw)
+            payload = record.get("payload")
+            if (record.get("type") == "event_msg" and payload.get("type") in STARTS
+                    and payload.get("turn_id") == turn and not child_event(payload, turn)):
+                return event_time(payload.get("started_at")) or event_time(record.get("timestamp"))
+        except (ValueError, AttributeError, RecursionError):
+            continue
+    return 0
+
+
+def _parse(tail, truncated, *, timing=None):
     """Estimate the latest turn from structured events, newest first.
 
     A partial write, malformed record or new user/agent activity masks any older
@@ -206,6 +224,8 @@ def _parse(tail, truncated):
             if message and message[0] == "user":
                 prompt = message[1]
                 break
+    if timing is not None and state == "running" and turn_id:
+        timing["turn_started"] = _turn_start(lines[int(truncated):], turn_id)
     return state or "unknown", turn_id, preview.strip(), role, prompt
 
 
@@ -254,7 +274,8 @@ def _observe(home, row, cache=None):
             start = max(0, before.st_size - TAIL_LIMIT)
             stream.seek(start)
             tail = stream.read(TAIL_LIMIT)
-            state, turn, preview, role, prompt = _parse(tail, bool(start))
+            timing = {}
+            state, turn, preview, role, prompt = _parse(tail, bool(start), timing=timing)
             after = os.fstat(stream.fileno())
             if before.st_size != after.st_size or before.st_mtime_ns != after.st_mtime_ns:
                 return row
@@ -262,6 +283,8 @@ def _observe(home, row, cache=None):
             state = "stale"
         if tail.endswith(b"\n"):
             row["log_end"] = after.st_size
+            if start and state == "running" and turn and not timing.get("turn_started"):
+                timing["turn_started"] = brief.started(home, row["id"], turn)
             if ((state != "unknown" or turn) and
                     (not prompt or (turn and not preview and state in ("running", "completed", "stale")))):
                 user, reply, phase = brief.indexed(home, row["id"], turn, not preview)
@@ -271,7 +294,7 @@ def _observe(home, row, cache=None):
         flag, quote = brief.signal(preview)
         extras = references.after_preview(preview, row.get("cwd", ""), PREVIEW_LIMIT)
         visible_prompt = brief.request_text(prompt, 501)
-        summary = dict(updated=int(after.st_mtime), status=state, turn_id=turn,
+        summary = dict(updated=int(after.st_mtime), status=state, turn_id=turn, **timing,
                    preview=preview[:PREVIEW_LIMIT], reply_kind=role,
                    extra_refs=extras, more=len(preview) > PREVIEW_LIMIT,
                    prompt_cut=len(visible_prompt) > 500,

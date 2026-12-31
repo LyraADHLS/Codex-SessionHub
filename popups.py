@@ -57,6 +57,7 @@ def setup(user):
     bind(user.SetFocus, W.HWND, W.HWND)
     bind(user.GetForegroundWindow, W.HWND)
     bind(user.IsWindowVisible, W.BOOL, W.HWND)
+    bind(user.IsIconic, W.BOOL, W.HWND)
     bind(user.SetWindowTextW, W.BOOL, W.HWND, W.LPCWSTR)
     bind(user.GetWindowTextLengthW, C.c_int, W.HWND)
     bind(user.GetWindowTextW, C.c_int, W.HWND, W.LPWSTR, C.c_int)
@@ -284,6 +285,14 @@ class Conversation:
             self._display()
             self.document.restore_position(mark)
 
+    def acknowledge(self):
+        """Consume a receipt once, after drawing the open result in the foreground."""
+        if (self.view and self.view.get("receipt") and self.note and not self.note.demo
+                and self.note.owner == self.panel.view.owner and self.reader
+                and not self.pending and not self.busy and self.u.GetForegroundWindow() == self.hwnd
+                and self.u.IsWindowVisible(self.reader) and not self.u.IsIconic(self.hwnd)):
+            self.panel._submit("seen", tid=self.note.tid, receipt=self.view.pop("receipt"))
+
     def open_ref(self, ref):
         if self.note and not self.note.demo and self.view and not self.opening:
             # Opening the target must not hold up typing, sending or switching.
@@ -318,8 +327,7 @@ class Conversation:
             except Exception:
                 error = ("入队未确认，请先查看原会话。" if operation == "send"
                          else "对话暂时不可用，请刷新。")
-            if operation != "seen":
-                tray.post_notice("result", (token, note, operation, result, error))
+            tray.post_notice("result", (token, note, operation, result, error))
 
         threading.Thread(target=run, daemon=True).start()
 
