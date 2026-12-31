@@ -274,9 +274,10 @@ def main():
                         float_changed=tray.refresh_floating, notify=tray.post_notice,
                         fullscreen=displaymode.fullscreen)
         board = Dashboard(engine)
+        panel = floatwindow.Panel(engine)
 
         def ready():
-            threading.Thread(target=engine.run, daemon=True).start()
+            threading.Thread(target=engine.run, args=(panel.check_display,), daemon=True).start()
 
         def summon():
             tray.post_notice("reveal", None)
@@ -284,7 +285,7 @@ def main():
         try:
             tray.run(board.open, engine.stop.set, str(ROOT / "sessionhub.ico"), ready=ready,
                      on_hotkey=lambda *args: engine.hotkey(*args, summon),
-                     panel=floatwindow.Panel(engine))
+                     panel=panel)
         finally:
             board.close()
 

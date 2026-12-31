@@ -70,6 +70,10 @@ class Notice:
     demo: bool = False
     turn_id: str = ""
 
+    @property
+    def pinned(self):
+        return self.kind in activity.REQUESTS
+
     @cached_property
     def excerpt(self):
         return clip(typography.excerpt(self.text), 160)
@@ -78,6 +82,40 @@ class Notice:
         return dict(key=self.key, title=self.title, model=self.model, kind=self.kind,
                     text=self.excerpt if preview else "", at=self.at, tid=self.tid,
                     native=self.kind in activity.REQUESTS)
+
+
+@dataclass(frozen=True)
+class Signal:
+    """Only keep the fields needed to withdraw a full-screen signal."""
+    tid: str
+    turn_id: str
+    kind: str
+
+
+@dataclass(frozen=True)
+class Recap:
+    """A presentation of outstanding events. Never a new inbox entry or turn."""
+    signals: frozenset[Signal]
+    kind = "全屏汇总"
+    title = ""
+    demo = False
+
+    @property
+    def waiting(self):
+        return len({s.tid for s in self.signals if s.kind in activity.REQUESTS})
+
+    @property
+    def pinned(self):
+        return bool(self.waiting)
+
+    def label(self, tr):
+        done = sum(s.kind == COMPLETE for s in self.signals)
+        parts = []
+        if self.waiting:
+            parts.append(tr("待回应 {n}", n=self.waiting))
+        if done:
+            parts.append(tr("已完成 {n}", n=done))
+        return "  ·  ".join(parts)
 
 
 def make(owner, row, kind, text, turn_id=""):

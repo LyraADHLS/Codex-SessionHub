@@ -4,6 +4,7 @@ from ctypes import wintypes as W
 from functools import lru_cache
 
 import activity
+import notices
 from switcher import (OPTIONS, OPTIONS_TOP, OPTION_HEIGHT, OPTIONS_END, QUIET_LABELS,
                       LANGUAGE_TOP, LANGUAGE_BUTTONS, HEADER, ROW, FOOTER)
 from winpaint import Artwork, bind
@@ -244,25 +245,31 @@ def _alert(c, art, layout, hover, alert, queued):
     w, h = layout.width, layout.height
     if not art.paint(c.dc, "mark", c.px(10), c.px(14), c.px(42), c.px(42)):
         c.logo(14, 18, 34)
-    c.text(tr(note.title) if note.demo else note.title, 61, 7, w - 102, 22, 14, ICE, True)
+    recap = isinstance(note, notices.Recap)
+    title = tr("全屏汇总") if recap else tr(note.title) if note.demo else note.title
+    c.text(title, 61, 7, w - 102, 22, 14, ICE, True)
     _icon(c, "collapse", "×", w - 34, hover)
-    preview = prefs["preview"] and note.kind not in activity.UPDATES
-    detail = tr(note.kind)
+    preview = not recap and prefs["preview"] and note.kind not in activity.UPDATES
+    detail = note.label(tr) if recap else tr(note.kind)
     if preview:
         detail = (tr(note.text) if note.demo else note.excerpt)[:140]
     if not detail:
         detail = tr("新消息")
     if queued and preview:
         detail = tr(note.kind) + " · " + detail
-    ink = accent(note.kind)
+    ink = AMBER if recap and note.pinned else accent(note.kind)
     c.text(detail, 61, 29, w - 83, 17, 11, FAINT if preview else ink)
     if layout.upcoming:
         title, kind = layout.upcoming
+        summary = kind == notices.Recap.kind
         c.box(12, 69, w - 24, 1, EDGE)
         if hover == "nextAlert":
             c.box(8, 72, w - 16, 24, 0x1B2843, 7)
-        c.text(tr(kind), 14, 72, 60, 23, 11, accent(kind), True)
-        c.text(title, 76, 72, w - 170, 23, 11, ICE)
+        if summary:
+            c.text(tr(kind), 14, 72, w - 108, 23, 11, LILAC, True)
+        else:
+            c.text(tr(kind), 14, 72, 60, 23, 11, accent(kind), True)
+            c.text(title, 76, 72, w - 170, 23, 11, ICE)
         more = tr("下一条 ({count})  ›", count=queued) if queued > 1 else tr("下一条  ›")
         c.text(more, w - 94, 72, 78, 23, 11, ICE if hover == "nextAlert" else AQUA, True, 2)
     elif queued:
@@ -271,6 +278,8 @@ def _alert(c, art, layout, hover, alert, queued):
     elif preview:
         c.text(tr(note.kind), w - 86, 45, 68, 19, 11, ink, False, 2)
     link = tr("原会话  ↗") if note.kind in activity.REQUESTS else tr("查看对话  ›")
+    if recap:
+        link = tr("查看列表  ›")
     c.text(tr("查看示例") if note.demo else link, 61, 45, w - 83, 19, 11,
            ICE if hover == "read" else AQUA, True)
 

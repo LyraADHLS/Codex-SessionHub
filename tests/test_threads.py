@@ -410,6 +410,23 @@ class ThreadReaderTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             history.read_history("private", fingerprint("user-two", "workspace-one"))
 
+    def test_idle_probe_selects_only_tracked_rows_and_skips_titles_and_json(self):
+        size = self.path.stat().st_size
+        with patch.object(threads, "_names", side_effect=AssertionError("no titles")), \
+                patch.object(threads.json, "loads", side_effect=AssertionError("unchanged")), \
+                patch.object(threads, "fingerprint", wraps=fingerprint) as check:
+            self.assertFalse(threads.changed_ends(self.owner, {}))
+            check.assert_not_called()
+            self.assertFalse(threads.changed_ends(self.owner, {"example": size}))
+            check.assert_called_once_with("user-one", "workspace-one")
+        # A growing file must still have its own matching session header.
+        self.path.write_text(json.dumps({"type": "session_meta", "payload": {
+            "id": "example", "creator_user_id": "user-two", "creator_account_id": "workspace-one"
+        }}) + "\n", encoding="utf-8")
+        self.append(event("task_complete", turn_id="other"))
+        self.assertGreater(self.path.stat().st_size, size)
+        self.assertFalse(threads.changed_ends(self.owner, {"example": size}))
+
     def test_live_probe_ignores_incomplete_or_foreign_records_and_never_parses_tools(self):
         initial = self.read()["log_end"]
         offsets = {"example": initial, "private": 1, "child": 1, "old": 1}
@@ -423,6 +440,9 @@ class ThreadReaderTests(unittest.TestCase):
         with patch.object(threads, "_parse", side_effect=AssertionError("no preview")):
             self.assertEqual(threads.changed_ends(self.owner, offsets), {"example": size})
             self.assertEqual(threads.changed_ends("other", offsets), {})
+        with patch.object(threads, "_names", side_effect=AssertionError("no titles")):
+            message, = history.notice_events("example", self.owner, initial, size)
+            self.assertEqual(message["turn_id"], "new")
         self.assertEqual(threads.changed_ends(self.owner, {"example": size}), {})
 
     def test_idle_progress_and_completion_between_slow_board_scans(self):
@@ -457,6 +477,9 @@ class ThreadReaderTests(unittest.TestCase):
             self.assertEqual(len([c for c in calls if c[0] == "show"]), 2)
             self.assertEqual(e.floating_view.completed, 1)
             self.assertEqual(e.snapshot()["signalSeconds"], 2)
+            with patch.object(e, "publish_floating") as publish:
+                e.check_signals()
+                publish.assert_not_called()
 
     def test_startup_filters_previous_completions_but_keeps_during_login_end(self):
         old = "2026-01-01T00:00:00.002Z"

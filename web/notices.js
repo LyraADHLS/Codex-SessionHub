@@ -67,7 +67,7 @@ const SessionHubNotices = (() => {
             ],
             c.quiet,
           )}</select></label>
-          <small class="ntWide ntLightHint">${tr("球边短暂亮起，不弹窗、不响铃。进度只记在最近提醒。")}</small>
+          <small class="ntWide ntLightHint">${tr("全屏时只亮灯，返回桌面后汇总待回应和未查看的完成项。选「始终」不汇总。")}</small>
           <label class="ntWide">${tr("完成和进度停留时间")}<select id="ntSeconds">${options(
             [
               [3, tr("3 秒")],

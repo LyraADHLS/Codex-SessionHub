@@ -53,8 +53,8 @@ def _names(home):
     return names
 
 
-def _inventory(home, owner, thread_id=None):
-    if owner is not None and not owner:
+def _inventory(home, owner, thread_id=None, *, selected=None):
+    if (owner is not None and not owner) or (selected is not None and not selected):
         return []
     with closing(_db(home)) as db:
         db.row_factory = sqlite3.Row
@@ -62,14 +62,21 @@ def _inventory(home, owner, thread_id=None):
         required = {"id", "rollout_path", "archived", "creator_user_id", "creator_account_id"}
         if not required <= columns:
             raise RuntimeError("对话数据库缺少归属字段，请检查 Codex 版本")
-        optional = {"title", "name", "cwd", "updated_at", "updated_at_ms", "source",
-                    "model", "model_provider", "reasoning_effort",
-                    "thread_source", "agent_path", "attached_thread_parent_id"}
+        optional = {"source", "thread_source", "agent_path", "attached_thread_parent_id"}
+        if selected is None:
+            optional.update(("title", "name", "cwd", "updated_at", "updated_at_ms",
+                             "model", "model_provider", "reasoning_effort"))
         select = ", ".join(sorted(required | (columns & optional)))
         query = f"SELECT {select} FROM threads WHERE archived=0"
-        if thread_id is not None:
+        params = ()
+        if selected is not None:
+            # The fast poll has at most 30 IDs and needs no names or previews.
+            params = tuple(selected)
+            query += " AND id IN (" + ",".join("?" for _ in params) + ")"
+        elif thread_id is not None:
             query += " AND id=?"
-        records = db.execute(query, () if thread_id is None else (thread_id,))
+            params = (thread_id,)
+        records = db.execute(query, params)
         rows = []
         names = None
         for record in records:
@@ -83,6 +90,9 @@ def _inventory(home, owner, thread_id=None):
                 continue
             key = fingerprint(row["creator_user_id"], row["creator_account_id"])
             if not key or (owner is not None and key != owner):
+                continue
+            if selected is not None:
+                rows.append({"id": row["id"], "owner": key, "_path": row["rollout_path"]})
                 continue
             title = row.get("name")
             if not title:
@@ -101,7 +111,7 @@ def _inventory(home, owner, thread_id=None):
                                or row.get("updated_at") or 0),
                 "_path": row["rollout_path"],
             })
-    return sorted(rows, key=lambda r: r["updated"], reverse=True)
+    return rows if selected is not None else sorted(rows, key=lambda r: r["updated"], reverse=True)
 
 
 def list_threads(owner=None):
@@ -200,7 +210,7 @@ def _parse(tail, truncated):
 
 
 @contextmanager
-def owned_log(home, row, path):
+def owned_log(home, row, path, *, after=None):
     """Match both DB and rollout identities before reading a single message."""
     if os.name == "nt":
         path = path.removeprefix("\\\\?\\")
@@ -208,6 +218,10 @@ def owned_log(home, row, path):
     if path.suffix != ".jsonl" or not path.is_relative_to((home / "sessions").resolve()):
         raise ValueError("日志位置不正确")
     with path.open("rb") as stream:
+        if after is not None and os.fstat(stream.fileno()).st_size <= after:
+            # Nothing to consume. Rotation is handled by the normal scan.
+            yield None
+            return
         header = json.loads(stream.readline(HEADER_LIMIT))
         meta = header.get("payload") or {}
         if (header.get("type") != "session_meta" or meta.get("id") != row["id"]
@@ -281,12 +295,14 @@ def changed_ends(owner, offsets):
         return {}
     home = _home()
     changed = {}
-    for row in _inventory(home, owner):
+    for row in _inventory(home, owner, selected=offsets):
         tid = row["id"]
         if tid not in offsets:
             continue
         try:
-            with owned_log(home, row, row["_path"]) as stream:
+            with owned_log(home, row, row["_path"], after=offsets[tid]) as stream:
+                if stream is None:
+                    continue
                 size = os.fstat(stream.fileno()).st_size
                 if size <= offsets[tid] or size <= stream.tell():
                     continue  # Let the normal scan handle rotation and replacement.

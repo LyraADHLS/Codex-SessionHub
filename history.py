@@ -90,7 +90,7 @@ def notice_events(tid, owner, start, end, *, positions=False, requests=()):
     extra = (b'"task_aborted"', b'"turn_aborted"', b'"turn_failed"', b'"task_failed"',
              b'"turn_cancelled"', b'"task_cancelled"', b'"turn_canceled"', b'"task_canceled"', b'"error"')
     home = threads._home()
-    row, = threads._inventory(home, owner, tid)
+    row, = threads._inventory(home, owner, selected=(tid,))
     with threads.owned_log(home, row, row["_path"]) as stream:
         if not stream.tell() <= start <= end <= os.fstat(stream.fileno()).st_size:
             raise HistoryError("消息读取位置已变化")
@@ -112,7 +112,7 @@ def launch_offset(tid, owner, end, since):
     history. Unknown or out-of-order records fail closed at the older boundary.
     """
     home = threads._home()
-    row, = threads._inventory(home, owner, tid)
+    row, = threads._inventory(home, owner, selected=(tid,))
     with threads.owned_log(home, row, row["_path"]) as stream:
         floor = stream.tell()
         if not floor <= end <= os.fstat(stream.fileno()).st_size:

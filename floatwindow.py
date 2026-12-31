@@ -104,6 +104,10 @@ class Panel:
         self.chat = popups.Conversation(self)
         self.alert = None
         self.alerts = deque(maxlen=notices.LIMIT)
+        self.deferred = set()
+        self.recap_prefs = None
+        self.recap_targets = frozenset()
+        self._watch = self._desktop_sample = None
         self.glow = None
         self.glow_until = 0.
         self.remaining = self.expires = 0.
@@ -181,6 +185,11 @@ class Panel:
             if mode != "alert":
                 self.alert = None
                 self.alerts.clear()
+        if mode in ("list", "chat"):
+            # A deliberate visit consumes the pending overview, never the actual signals.
+            self.deferred.clear()
+        if mode != "list":
+            self.recap_targets = frozenset()
         self.stop_flash()
         self.hover = self.pressed = self.notice = ""
         self.resize, self.chat_xy = None, ()
@@ -202,13 +211,70 @@ class Panel:
             # A question has a real end event. Keep it available without
             # polling, blinking, or making the user race a countdown.
             kind = self.alert[0].kind
-            if kind in activity.REQUESTS:
+            if self.alert[0].pinned:
                 self.remaining = 0
             elif kind in activity.UPDATES:
                 self.remaining = 3
             else:
                 self.remaining = self.alert[1]["seconds"]
             self.resume_alert()
+        self.watch_display()
+
+    def watch_display(self):
+        """Arm a transition only while an automatic card or an unseen recap exists."""
+        target = None
+        if self.mode == "orb" and self.deferred:
+            target = (self.owner, False)
+        elif (self.mode == "alert" and not self.alert[0].demo
+              and self.alert[1]["quiet"] == "auto"):
+            target = (self.owner, True)
+        if target != self._watch:
+            self._watch = target
+        if not self.deferred:
+            self.recap_prefs = None
+
+    def check_display(self):
+        """Engine thread, after reconciling reads. No extra timer or UI work."""
+        watch = self._watch
+        if not watch:
+            return
+        probe = self.engine.inbox.fullscreen
+        if not probe or bool(probe()) != watch[1]:
+            self._desktop_sample = None
+            return
+        # A fleeting Alt+Tab or game overlay should not cause a pop-up.
+        if watch[1] or self._desktop_sample is watch:
+            tray.post_notice("screen", watch)
+        self._desktop_sample = watch
+
+    def defer(self, note, prefs):
+        if (not note.demo and prefs["quiet"] == "auto"
+                and note.kind in (notices.COMPLETE, *activity.REQUESTS) and note.turn_id):
+            self.deferred.add(notices.Signal(note.tid, note.turn_id, note.kind))
+            self.recap_prefs = prefs
+
+    def hide_alerts(self):
+        if self.alert and not self.pressed:
+            # A pending question can predate the game. Do not lose it when
+            # later progress or a completion puts the orb in light-only mode.
+            for item in (self.alert, *self.alerts):
+                self.defer(*item)
+            self.enter("orb")
+
+    def screen_changed(self, watch):
+        if not watch or watch is not self._watch or self.dragged or self.pressed:
+            return
+        # The foreground may have changed while the window was processing input.
+        if bool(self.engine.inbox.fullscreen()) != watch[1]:
+            self._watch = None
+            self.watch_display()
+            return
+        if watch[1]:
+            self.hide_alerts()
+        elif self.deferred and self.mode == "orb":
+            recap = notices.Recap(frozenset(self.deferred))
+            self.deferred.clear()
+            self.show_alert(recap, self.recap_prefs)
 
     def light(self, note):
         """A single, self-clearing edge. Never resize, cover text or take focus."""
@@ -237,6 +303,19 @@ class Panel:
             self.expires = time.monotonic() + self.remaining
             self.u.SetTimer(self.hwnd, _ALERT_TIMER, max(1, round(1000 * self.remaining)), None)
 
+    def leave_alert(self):
+        if self.mode != "alert" or self.pressed or self.hover:
+            return
+        if self.alerts and self.alert[0].kind == notices.PROGRESS:
+            self.advance_alert()
+        elif self.alerts and self.alerts[0][0].pinned and not self.alert[0].pinned:
+            # Do not strand a question behind a manual-dismissal card.
+            next_alert = self.alerts.popleft()
+            self.alerts.appendleft(self.alert)
+            self.show_alert(*next_alert)
+        else:
+            self.resume_alert()
+
     def show_alert(self, note, prefs):
         self.alert = note, prefs
         self.enter("alert")
@@ -250,7 +329,7 @@ class Panel:
     def upcoming(self):
         # A pinned question must not hide the next completion indefinitely.
         if (self.mode == "alert" and self.alerts
-                and (self.alert[0].kind in activity.REQUESTS or self.alerts[0][0].kind in activity.REQUESTS)):
+                and (self.alert[0].pinned or self.alerts[0][0].pinned)):
             note = self.alerts[0][0]
             return note.title, note.kind
 
@@ -273,7 +352,7 @@ class Panel:
             return
         if self.alerts and self.alerts[-1][0].kind == notices.PROGRESS:
             self.alerts.pop()
-        if note.kind in activity.REQUESTS and self.alert[0].kind not in activity.REQUESTS:
+        if note.pinned and not self.alert[0].pinned:
             if self.hover or self.pressed:
                 # A click already underway must keep its destination.
                 self.alerts.appendleft((note, prefs))
@@ -291,12 +370,16 @@ class Panel:
 
     def receive(self, kind, data):
         """All message, settings and worker events are delivered on the HWND thread."""
-        if kind == "reveal":
+        if kind == "screen":
+            self.screen_changed(data)
+        elif kind == "reveal":
             self.reveal()
         elif kind == "settings_page":
             self.enter("settings")
         elif kind == "reset":
             self.owner = data
+            self.deferred.clear()
+            self.watch_display()
             self.clear_glow()
             self.chat.clear()
             if self.mode == "alert":
@@ -325,7 +408,7 @@ class Panel:
                 self.warn("对话暂不可用" if action in ("switch", "original") else "未能保存设置")
             elif action == "switch" and self.mode == "list":
                 self.enter("orb")
-        elif kind in ("restrict", "forget", "settings", "dismiss", "read", "settled"):
+        elif kind in ("restrict", "forget", "settings", "dismiss", "read", "settled", "countsCleared"):
             owner, value = data if kind != "dismiss" else (data, None)
             if owner != self.owner:
                 return
@@ -340,6 +423,8 @@ class Panel:
             if kind in ("restrict", "forget"):
                 self.chat.clear(keep)
             def retained(note):
+                if kind == "countsCleared":
+                    return not isinstance(note, notices.Signal) or note.kind != notices.COMPLETE
                 if kind == "settled":
                     return note.kind not in activity.REQUESTS or (note.tid, note.turn_id) != value
                 if kind == "read":
@@ -351,18 +436,35 @@ class Panel:
                     kind == "settings" and note.kind == notices.PROGRESS
                     and notices.mode_for(value, note.tid) != "A")
 
+            def filtered(note):
+                if isinstance(note, notices.Recap):
+                    if kind == "settings" and value["quiet"] != "auto":
+                        return None
+                    remaining = frozenset(filter(retained, note.signals))
+                    return notices.Recap(remaining) if remaining else None
+                return note if retained(note) else None
+
+            if self.deferred:
+                self.deferred = set(filter(retained, self.deferred))
+                if kind == "settings":
+                    self.recap_prefs = value
+                    if value["quiet"] != "auto":
+                        self.deferred.clear()
+                self.watch_display()
             if self.glow and not retained(self.glow):
                 self.clear_glow()
             if kind == "settings" and value["quiet"] == "always" and self.alert:
                 self.enter("orb")
                 return
-            self.alerts = deque(((n, value if kind == "settings" else cfg)
-                                 for n, cfg in self.alerts if retained(n)), maxlen=notices.LIMIT)
+            self.alerts = deque(((kept, value if kind == "settings" else cfg)
+                                 for n, cfg in self.alerts if (kept := filtered(n))), maxlen=notices.LIMIT)
             if self.alert:
-                if not retained(self.alert[0]):
+                current, prefs = self.alert
+                kept = filtered(current)
+                if not kept:
                     self.advance_alert()
-                elif kind == "settings":
-                    self.show_alert(self.alert[0], value)
+                elif kind == "settings" or kept != current:
+                    self.show_alert(kept, value if kind == "settings" else prefs)
                 else:
                     self.queue_changed()
         elif kind == "show":
@@ -379,16 +481,26 @@ class Panel:
                 if note.kind not in activity.UPDATES:
                     self.chat.incoming(note)
             elif prefs.get("lightOnly"):
-                if self.mode == "alert" and not self.pressed:
-                    self.enter("orb")
+                if not note.demo and prefs["quiet"] == "auto":
+                    self.hide_alerts()
+                    if self.mode in ("orb", "alert"):
+                        self.defer(note, prefs)
+                        self.watch_display()
                 self.light(note)
+            elif (self.deferred and self.mode == "orb" and not note.demo
+                  and note.kind in (notices.PROGRESS, notices.COMPLETE, *activity.REQUESTS)):
+                # New events during the return debounce belong to the same card.
+                self.defer(note, prefs)
             elif self.mode == "alert" and not note.demo:
                 self.queue_alert(note, prefs)
             elif (self.mode in ("orb", "alert") or note.demo) and not self.dragged:
                 self.show_alert(note, prefs)
 
     def open_notice(self, note):
-        if note.kind in activity.REQUESTS:
+        if isinstance(note, notices.Recap):
+            self.recap_targets = frozenset(s.tid for s in note.signals)
+            self.enter("list")
+        elif note.kind in activity.REQUESTS:
             # Structured choices belong to Codex. Navigation is click-only.
             if self.mode == "alert":
                 self.enter("orb")
@@ -480,6 +592,7 @@ class Panel:
             return
         changed = value.owner != old.owner
         if changed and old.owner:
+            self.deferred.clear()
             self.chat.clear()
             self.enter("orb")
             self.page, self.pin = 0, ()
@@ -526,11 +639,16 @@ class Panel:
                 self.flash()
         else:
             page = self.layout.page if self.mode == "list" and not old.compact else self.page
-            if self.mode == "list" and old.compact and value.waiting:
+            if (self.mode == "list" and old.compact and not value.compact
+                    and (value.waiting or self.recap_targets)):
                 # Reveal the first request when the user expands the orb. Do
                 # not reorder or change pages under a pointer in an open list.
                 index = next((i for i, item in enumerate(value.items)
                               if item.activity in activity.REQUESTS), None)
+                if index is None:
+                    index = next((i for i, item in enumerate(value.items)
+                                  if item.tid in self.recap_targets and item.completed), None)
+                self.recap_targets = frozenset()
                 if index is not None:
                     page = index // self.layout.limit
             self._bounds(self.pin, page)
@@ -567,6 +685,7 @@ class Panel:
         self.dragged = False
 
     def shutdown(self):
+        self._watch = None
         if self.jobs:
             self.jobs.put(None)
         self.destroy()
@@ -775,6 +894,8 @@ class Panel:
                     self.pending_pin = tuple(point)
             elif pressed == target:
                 self.click(target)
+            if pressed and (dragged or pressed != target):
+                self.leave_alert()
 
     def cursor(self):
         kind = 32646 if self.hover == "drag" else 32649 if self.hover else 32512
@@ -819,17 +940,15 @@ class Panel:
                 self.u.ReleaseCapture()
             self.mouse(msg, l)
         elif msg in (_CANCEL, _CAPTURECHANGED):
+            interrupted = bool(self.pressed)
             self._finish_stretch()
             self.pressed, self.dragged = "", False
-            if self.mode == "alert" and not self.hover:
-                self.resume_alert()
+            # ReleaseCapture during mouse-up also sends this message synchronously.
+            if interrupted:
+                self.leave_alert()
         elif msg == _LEAVE:
             self.hover = ""
-            if self.mode == "alert" and not self.pressed:
-                if self.alerts and self.alert[0].kind == notices.PROGRESS:
-                    self.advance_alert()
-                else:
-                    self.resume_alert()
+            self.leave_alert()
             if self.mode != "orb":
                 self.redraw()
         elif msg == _WHEEL and self.mode == "list":

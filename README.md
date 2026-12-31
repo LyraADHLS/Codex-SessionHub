@@ -1,8 +1,8 @@
 # Codex SessionHub
 
-**尚在开发中 · Under active development**　|　Windows x64　|　1.21.0 Preview 1　|　[MIT License](LICENSE)
+**尚在开发中 · Under active development**　|　Windows x64　|　1.22.0 Preview 1　|　[MIT License](LICENSE)
 
-[简体中文](#简体中文) · [English](#english) · [预览版下载 / Releases](https://github.com/LyraADHLS/Codex-SessionHub/releases) · [更新说明 / Release notes](docs/releases/v1.21.0-preview.1.md)
+[简体中文](#简体中文) · [English](#english) · [预览版下载 / Releases](https://github.com/LyraADHLS/Codex-SessionHub/releases) · [更新说明 / Release notes](docs/releases/v1.22.0-preview.1.md)
 
 **一个悬浮球，跟进多个 Codex 会话。** 一眼看清哪些任务已完成、哪些对话有新提问，方便时再回复。
 
@@ -22,7 +22,7 @@ The interface supports English and Simplified Chinese. Right-click the orb to sw
 
 ## 简体中文
 
-打游戏或用其他软件时，不必逐个切回 Codex 查看进度。SessionHub 在本机跟进你选中的会话。全屏时默认只亮灯，回到桌面后可以点开列表，查看最近一轮、打开文件或手动回复。
+全屏打游戏时，悬浮球默认只亮灯。回到桌面，如果还有待回应的请求或没看过的完成结果，你会看到[一张汇总卡](docs/recap-zh.png)。点「查看列表」就能找到对应的会话。
 
 ### 快速开始
 
@@ -50,7 +50,7 @@ The interface supports English and Simplified Chinese. Right-click the orb to sw
 
 例如有 3 个任务完成，你已在 Codex 中看过 2 个。同步已读标记后，悬浮球显示 **1**，看板的「本次完成」仍是 **3**。读不到标记时会保留提醒，启动前的历史消息不会补算。
 
-- **全屏时**默认只亮约 4 秒的光边，不展开、不响铃。右键「只亮灯」可改为「始终」或「关闭」。独占全屏游戏可能遮住悬浮球。
+- **全屏时**光边亮约 4 秒，不弹窗、不响铃。进度不补弹，汇总不重复计数。右键悬浮球，将「只亮灯」改成「始终」可关闭所有弹窗和汇总。独占全屏游戏可能遮住悬浮球。
 - **只想收到完成提醒**，可以关闭「提问与异常」和「实时进度提醒」。看板「通知」能为单个对话覆盖全局设置。原生提问和授权始终交由你在 Codex 中处理。
 - **设置快捷键**时，在看板按 `Alt + K`，选中对话并绑定按键。详见[使用手册](docs/GUIDE.md)和[版本记录](docs/RELEASE.md)。
 
@@ -87,7 +87,7 @@ Codex SessionHub 采用 [MIT 许可证](LICENSE)。Windows 压缩包内的 `LICE
 
 ## English
 
-Keep working or playing while Codex runs several tasks. SessionHub watches the local sessions you choose. In full screen, the orb lights up quietly. When you're ready, open a session to read the latest turn, follow links, or send a reply.
+Play in full screen and the orb glows silently. Back on the desktop, you get [one recap](docs/recap-en.png) if a request still needs a response or a finished task is still unseen. Click **View sessions** to find the relevant conversations.
 
 ### Quick start
 
@@ -115,7 +115,7 @@ Right-click the orb and select **System**, **简体中文** or **English**. On t
 
 If three tasks finish and you read two in Codex, the orb shows **1** when read receipts sync. The **Completed** total on the dashboard stays at **3**. If a receipt is unavailable, the alert stays. Old messages never count on startup.
 
-- **Full screen** defaults to a four-second glow without a popup or sound. Right-click the orb and click **Light only** to cycle through **Full screen**, **Always**, and **Off**. Exclusive full-screen games may hide the orb.
+- **Full screen** defaults to a four-second glow without a popup or sound. The recap skips progress updates and leaves the count unchanged. To silence popups and skip recaps, right-click the orb and set **Light only** to **Always**. Exclusive full-screen games may hide the orb.
 - For **completion alerts only**, turn off **Questions & errors** and **Progress alerts**. Per-session choices under **Notifications** can override global settings. You handle questions and approvals in Codex.
 - To set a **session shortcut**, press `Alt + K` on the dashboard. See the [illustrated guide](docs/GUIDE.md) and [version history](docs/RELEASE.md) in Chinese.
 

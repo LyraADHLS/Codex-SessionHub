@@ -1,0 +1,229 @@
+"""Exercise full-screen transitions without a game, live account or real popup."""
+import unittest
+from unittest.mock import Mock, patch
+
+import activity
+import floatpaint
+import floatwindow as fw
+import localization
+import notices
+import switcher as sw
+
+
+class RecapTests(unittest.TestCase):
+    def setUp(self):
+        p = self.p = fw.Panel(Mock())
+        p.u, p.g, p.hwnd = Mock(), Mock(), 1
+        p.owner, p.xy, p.size = "demo", (0, 0), sw.COMPACT
+        p.view = p.engine.floating_view = sw.View("demo", True, True, counts=(0, 1))
+        p.layout = sw.Layout(p.view)
+        p.monitor = Mock(return_value=((0, 0, 1920, 1040), 1))
+        p.motion_allowed = Mock(return_value=False)
+        p._submit = Mock()
+        self.full = p.engine.inbox.fullscreen = Mock(return_value=True)
+        self.post = self.enterContext(patch.object(fw.tray, "post_notice", side_effect=p.receive))
+
+    def show(self, tid="a", kind=notices.COMPLETE, turn="t", *, quiet="auto", seconds=6):
+        prefs = notices.settings(dict(preview=True, seconds=seconds, quiet=quiet))
+        if quiet == "always" or quiet == "auto" and self.full.return_value:
+            prefs["lightOnly"] = True
+        note = notices.make("demo", dict(id=tid, title="private title"), kind, "private body", turn)
+        self.p.receive("show", (note, prefs, False))
+        return note
+
+    def desktop(self):
+        self.full.return_value = False
+        self.p.check_display()
+        self.p.check_display()
+
+    def test_just_one_silent_overview_of_pending_requests_and_distinct_turns(self):
+        p = self.p
+        p.check_display()
+        self.full.assert_not_called()
+        for kind in (notices.PROGRESS, activity.FAILED, activity.INTERRUPTED):
+            self.show("other", kind)
+        self.assertFalse(p.deferred)
+        p.check_display()
+        self.full.assert_not_called()
+        self.show()
+        self.show()
+        self.show(turn="second")
+        self.show("b", activity.QUESTION)
+        self.show("c", activity.PERMISSION)
+        self.assertEqual((p.mode, len(p.deferred)), ("orb", 4))
+        self.assertNotIn("private", repr(p.deferred))
+        self.full.return_value = False
+        p.check_display()
+        self.assertIsNone(p.alert)
+        self.full.return_value = True
+        p.check_display()
+        self.desktop()
+        recap = p.alert[0]
+        self.assertIsInstance(recap, notices.Recap)
+        self.assertEqual((recap.waiting, p.remaining, p.expires), (2, 0, 0))
+        self.assertEqual(p.view.completed, 0)  # A recap never increments the orb.
+        self.assertFalse(p.deferred or p.alerts)
+        for locale, title, expected in (("zh-CN", "全屏汇总", "待回应 2  ·  已完成 2"),
+                                        ("en", "Full-screen recap", "2 waiting  ·  2 done")):
+            tr = localization.Language.resolve(locale)
+            layout = sw.Layout(sw.View(language=tr), mode="alert")
+            canvas = Mock()
+            floatpaint._alert(canvas, Mock(), layout, "", p.alert, 0)
+            labels = [call.args[0] for call in canvas.text.call_args_list]
+            self.assertIn(title, labels)
+            self.assertIn(expected, labels)
+            self.assertNotIn("private", repr(labels))
+        self.desktop()
+        self.post.assert_called_once()
+        p.u.SetForegroundWindow.assert_not_called()
+        p._submit.assert_not_called()
+        p.click("collapse")
+        self.full.reset_mock()
+        self.desktop()
+        self.full.assert_not_called()
+        self.assertEqual(p.mode, "orb")
+
+    def test_native_reads_and_answers_before_return_leave_nothing_to_show(self):
+        p = self.p
+        self.show()
+        self.show("b", activity.QUESTION)
+        for tid in ("a", "b"):
+            p.receive("read", ("demo", (tid, {"t"})))
+        self.assertEqual(len(p.deferred), 1)  # Reading a question is not answering it.
+        p.receive("settled", ("demo", ("b", "t")))
+        self.desktop()
+        self.assertEqual((p.mode, p.alert, p.recap_prefs), ("orb", None, None))
+        self.post.assert_not_called()
+
+    def test_recap_tracks_answers_and_read_boundaries_while_visible(self):
+        p = self.p
+        self.show("q", activity.QUESTION)
+        self.show(turn="first")
+        self.show(turn="second")
+        self.desktop()
+        p.receive("read", ("demo", ("a", {"first"})))
+        p.receive("settled", ("demo", ("q", "old")))
+        self.assertEqual((len(p.alert[0].signals), p.remaining), (2, 0))
+        p.receive("settled", ("demo", ("q", "t")))
+        self.assertEqual((p.alert[0].waiting, p.remaining), (0, 6))
+        p.receive("read", ("demo", ("a", {"second"})))
+        self.assertEqual(p.mode, "orb")
+
+    def test_modes_and_settings_apply_to_hidden_and_visible_cards(self):
+        p = self.p
+        self.show(quiet="always")
+        self.desktop()
+        self.assertFalse(p.deferred or p.alert)
+        self.full.return_value = True
+        self.show(quiet="never")
+        p.check_display()
+        self.assertIsInstance(p.alert[0], notices.Notice)
+        p.click("collapse")
+        self.show("q", activity.PERMISSION)
+        self.show()
+        p.receive("settings", ("demo", notices.settings(dict(updates=False, seconds=10))))
+        self.desktop()
+        self.assertEqual((p.alert[0].waiting, p.remaining), (0, 10))
+        p.receive("settings", ("demo", notices.settings(dict(quiet="always"))))
+        self.assertEqual(p.mode, "orb")
+        for config in (dict(enabled=False), dict(overrides={"a": "off"}), dict(quiet="never")):
+            self.full.return_value = True
+            self.show()
+            p.receive("settings", ("demo", notices.settings(config)))
+            self.desktop()
+            self.assertIsNone(p.alert)
+
+    def test_clear_count_leaves_questions_and_account_changes_cancel_pending_ui_work(self):
+        p = self.p
+        self.show()
+        self.show("b", activity.PERMISSION)
+        old_watch = p._watch
+        p.receive("countsCleared", ("demo", None))
+        self.assertEqual({s.tid for s in p.deferred}, {"b"})
+        p.receive("reset", "demo")
+        self.show("other")
+        self.full.return_value = False
+        p.receive("screen", old_watch)
+        self.assertIsNone(p.alert)
+        p.receive("restrict", ("another", set()))
+        self.assertTrue(p.deferred)
+        p.receive("restrict", ("demo", {"other"}))
+        self.desktop()
+        p.receive("countsCleared", ("demo", None))
+        self.assertEqual(p.mode, "orb")
+
+    def test_orb_visit_and_dismissal_do_not_replay(self):
+        for action in ("forget", "restrict", "dismiss", "expand"):
+            self.full.return_value = True
+            self.show()
+            if action == "expand":
+                self.p.click("expand")
+                self.p.click("collapse")
+            elif action == "dismiss":
+                self.p.receive("dismiss", "demo")
+            else:
+                self.p.receive(action, ("demo", {"b"} if action == "restrict" else "a"))
+            self.desktop()
+            self.assertFalse(self.p.deferred or self.p.alert)
+
+    def test_full_screen_hides_open_card_and_preserves_still_pending_queue(self):
+        p = self.p
+        self.full.return_value = False
+        self.show("q", activity.QUESTION)
+        self.show("a")
+        self.full.return_value = True
+        p.check_display()
+        self.assertEqual((p.mode, len(p.deferred)), ("orb", 2))
+        self.full.return_value = False
+        p.check_display()
+        self.show("b")
+        self.show("a", notices.PROGRESS)
+        p.check_display()
+        self.assertEqual(len(p.alert[0].signals), 3)
+        self.assertFalse(p.alerts)
+
+    def test_delayed_ui_event_cannot_interrupt_another_fullscreen_session_or_drag(self):
+        p = self.p
+        self.show()
+        p.receive("screen", p._watch)
+        self.assertIsNone(p.alert)
+        p.dragged = True
+        self.desktop()
+        self.assertIsNone(p.alert)
+        p.dragged = False
+        p.check_display()
+        self.assertIsInstance(p.alert[0], notices.Recap)
+        p.click("read")
+        p._submit.assert_called_once_with(compact=False)
+        p.engine.floating_view = sw.View("demo", True, True, counts=(2, 0))
+        p.refresh()  # An in-flight badge update must not consume the target page.
+        entries = tuple(sw.Item(i, i, "", "", "completed", 1) for i in "bcdefa")
+        p.engine.floating_view = sw.View("demo", True, False, items=entries)
+        p.refresh()
+        self.assertEqual((p.mode, p.layout.page), ("list", 1))
+
+    def test_mouse_leave_promotes_question_behind_manual_card(self):
+        p = self.p
+        self.full.return_value = False
+        done = self.show(seconds=0)
+        p.hover = "read"
+        question = self.show("b", activity.QUESTION)
+        self.assertIs(p.alert[0], done)
+        p.handle(fw._LEAVE, 0, 0)
+        self.assertIs(p.alert[0], question)
+        self.assertEqual(p.expires, 0)
+        p.receive("settled", ("demo", ("b", "t")))
+        self.assertIs(p.alert[0], done)
+
+    def test_cancelled_drag_releases_waiting_request_without_activating_either_card(self):
+        p = self.p
+        self.full.return_value = False
+        done = self.show(seconds=0)
+        p.hover = p.pressed = "read"
+        question = self.show("b", activity.PERMISSION)
+        p.handle(fw._LEAVE, 0, 0)
+        self.assertIs(p.alert[0], done)
+        p.handle(fw._CANCEL, 0, 0)
+        self.assertIs(p.alert[0], question)
+        self.assertEqual(p.expires, 0)
+        p._submit.assert_not_called()

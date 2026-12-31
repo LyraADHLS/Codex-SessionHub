@@ -193,6 +193,8 @@ class Engine:
                 cursor.signals.clear()
             for row in self.rows.values():
                 row["completed"] = row["signals"] = 0
+            if self.inbox.post:
+                self.inbox.post("countsCleared", (owner, None))
             self.publish_floating()
 
     def attach(self, who):
@@ -333,9 +335,9 @@ class Engine:
             changes = threads.changed_ends(self.identity["id"], offsets)
             watching = {tid for tid in offsets if cursors[tid].watching}
             boundaries = receipts.lookup(self.identity["id"], watching | changes.keys())
-            notified, refresh = False, []
+            notified, refresh, changed = False, [], False
             for tid in watching - changes.keys():
-                self.inbox.reconcile(self.rows[tid], boundaries.get(tid))
+                changed |= bool(self.inbox.reconcile(self.rows[tid], boundaries.get(tid)))
             for tid, end in changes.items():
                 sample = self.rows[tid].copy()
                 notified |= self.inbox.observe(sample, end, self.profile["notifications"],
@@ -351,7 +353,7 @@ class Engine:
                 # Only lifecycle transitions need a new task status and preview.
                 # An unchanged offset cannot produce a second notification.
                 self.scan(only=refresh)
-            elif watching or changes:
+            elif changed or changes:
                 self.publish_floating()
 
     def snapshot(self):
@@ -787,7 +789,7 @@ class Engine:
                     return
                 self.scan(periodic=True)
 
-    def run(self):
+    def run(self, on_poll=None):
         due = 0.
         while not self.stop.is_set():
             try:
@@ -798,6 +800,8 @@ class Engine:
                     due = time.monotonic() + interval
                 else:
                     self.check_signals()
+                if on_poll:
+                    on_poll()
             except Exception:
                 with self.lock:
                     self.problem = "暂时无法读取本地数据，稍后自动重试。"

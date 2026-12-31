@@ -1,4 +1,4 @@
-"""Check the foreground client rectangle only when delivering a new notification."""
+"""Read foreground geometry on demand, without inspecting titles or window content."""
 import ctypes as C
 from ctypes import wintypes as W
 from functools import lru_cache
