@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [使用手册](GUIDE.md) · [开发与构建](../CONTRIBUTING.md) · [安全反馈](../SECURITY.md)
 
-**尚在开发中 · Under active development**　[1.25.1 Preview 1 双语发布说明 / Bilingual release notes](releases/v1.25.1-preview.1.md)
+**尚在开发中 · Under active development**　[1.26.0 Preview 1 双语发布说明 / Bilingual release notes](releases/v1.26.0-preview.1.md)
 
 下方按时间倒序记录变更。早期候选版本包含已移除的功能，实际操作请以当前使用手册为准。
 
@@ -25,6 +25,11 @@
 - [ ] 检查压缩包清单。使用解压后的程序完成自检和人工试用，再决定是否发布标签及附件。
 
 </details>
+
+## 1.26.0
+
+- 展开悬浮球可查看剩余额度和本地重置时间。Codex 返回两个周期时并排显示，额度偏低时只变色。
+- 列表展开时约每两分钟刷新一次，收起后停止查询。切换账号或工作区会清除缓存，查询失败时显示「额度暂不可用」。
 
 ## 1.25.1
 

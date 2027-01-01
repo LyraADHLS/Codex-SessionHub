@@ -9,6 +9,7 @@ FACES = ("Noto Sans SC", "MiSans", "Microsoft YaHei UI")
 MIN_FONT, MAX_FONT = 14, 20
 DEFAULTS = dict(enabled=True, compact=True, position=None, chatSize=None, font=FACES[0], fontSize=16)
 WIDTH, HEADER, ROW, FOOTER = 316, 50, 43, 44
+QUOTA_HEIGHT = 56
 SETTINGS_WIDTH = 248
 COMPACT = (44, 44)
 MAX_ROWS = 6
@@ -256,10 +257,13 @@ class Layout:
     """Drawing and hit testing share logical pixels and one immutable page."""
 
     def __init__(self, view, page=0, available=1024, mode=None, chat_size=(), upcoming=None,
-                 question=False):
+                 question=False, show_quota=False):
         self.view = view
         self.mode = mode or ("orb" if view.compact else "list")
-        self.limit = max(1, min(MAX_ROWS, (available - HEADER - FOOTER) // ROW))
+        # Reserve the same space during loading and for one or two windows.
+        self.quota_height = (QUOTA_HEIGHT if show_quota and self.mode == "list" and view.owner
+                             and available >= HEADER + FOOTER + ROW + QUOTA_HEIGHT else 0)
+        self.limit = max(1, min(MAX_ROWS, (available - HEADER - FOOTER - self.quota_height) // ROW))
         self.pages = max(1, (len(view.items) + self.limit - 1) // self.limit)
         self.page = min(max(page, 0), self.pages - 1)
         start = self.page * self.limit
@@ -273,6 +277,7 @@ class Layout:
                                   if item.since), default=0)
         n = max(1, min(self.limit, len(view.items)))
         self.width, self.height = PAGES.get(self.mode, (WIDTH, HEADER + n * ROW + FOOTER))
+        self.height += self.quota_height
         self.upcoming = upcoming if self.mode == "alert" else None
         self.question = self.mode == "alert" and question
         if self.question:
@@ -347,6 +352,8 @@ class Layout:
                     return "prev"
                 if WIDTH - 36 <= x < WIDTH - 4 and self.page < self.pages - 1:
                     return "next"
+            return ""
+        if y >= self.height - FOOTER - self.quota_height:
             return ""
         i = int((y - HEADER) // ROW)
         if i >= len(self.items):

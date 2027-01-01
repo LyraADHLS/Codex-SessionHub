@@ -37,7 +37,7 @@ def parse_account(result):
     return {"id": key}
 
 
-def active_identity(result):
+def active_identity(result, *, workspace_id=None):
     """Confirm exactly one current local login and its selected workspace.
 
     This is only a fast check against a previous full account/read result.
@@ -51,6 +51,8 @@ def active_identity(result):
     session = sessions[0]
     sid = session.get("sessionId")
     workspace = session.get("selectedWorkspaceAccountId")
+    if workspace_id is not None and workspace_id != workspace:
+        return ""
     workspaces = session.get("workspaces")
     if not (isinstance(sid, str) and sid and sid == result.get("activeSessionId")
             and isinstance(workspaces, list)):

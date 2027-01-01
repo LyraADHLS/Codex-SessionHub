@@ -1,10 +1,12 @@
 """Double-buffered Win32 painting for the Codex SessionHub conversation switcher."""
 import ctypes as C
+import time
 from ctypes import wintypes as W
 from functools import lru_cache
 
 import activity
 import notices
+import quota
 from switcher import (OPTIONS, OPTIONS_TOP, OPTION_HEIGHT, OPTIONS_END, QUIET_LABELS, EXTRAS_TOP, EXTRAS_GAP,
                       LANGUAGE_TOP, LANGUAGE_BUTTONS, HEADER, ROW, FOOTER, TYPE_TOP, FACES, MIN_FONT, MAX_FONT)
 from winpaint import Artwork, bind
@@ -400,7 +402,46 @@ def _alert(c, art, layout, hover, alert, queued):
                ICE if hover == "read" else AQUA, True)
 
 
-def draw(c, art, layout, hover="", notice="", alert=None, chat=None, saving=(), queued=0, glow=""):
+def _quota(c, layout, windows):
+    tr = layout.view.language
+    y = layout.height - FOOTER - layout.quota_height
+    w = layout.width
+    c.box(18, y, w - 36, 1, EDGE)
+    if not windows:
+        label = tr("正在读取额度…") if windows is None else tr("额度暂不可用")
+        c.text(label, 18, y, w - 36, layout.quota_height, 12, FAINT)
+        return
+    dual = len(windows) == 2
+    width = (w - 56) / 2 if dual else w - 36
+    for i, item in enumerate(windows):
+        x = 18 + i * (width + 20)
+        left = item.remaining
+        tint = ROSE if left <= 10 else AMBER if left <= 25 else AQUA
+        title = quota.period(item.minutes, tr)
+        remaining = tr("剩余 {n}%", n=left)
+        reset = ""
+        if item.reset:
+            local = time.strftime("%m/%d %H:%M", time.localtime(item.reset))
+            reset = tr("{when} 重置", when=local)
+        if dual:
+            label_width = c.measure(remaining, 12, True) + 2
+            c.text(title, x, y + 3, width - label_width - 3, 21, 12, ICE)
+            c.text(remaining, x, y + 3, width, 21, 12, tint, True, 2)
+            c.text(reset, x, y + 32, width, 19, 11, FAINT)
+            bar_y = y + 25
+        else:
+            label_width = c.measure(title, 12) + 9
+            c.text(title, x, y + 5, label_width, 24, 12, ICE)
+            c.text(remaining, x + label_width, y + 5, 85, 24, 13, tint, True)
+            c.text(reset, x + label_width + 85, y + 5, width - label_width - 85, 24, 11, FAINT, align=2)
+            bar_y = y + 34
+        c.box(x, bar_y, width, 5, 0x343D50, 2.5)
+        if left:
+            c.box(x, bar_y, width * left / 100, 5, tint, 2.5)
+
+
+def draw(c, art, layout, hover="", notice="", alert=None, chat=None, saving=(), queued=0, glow="",
+         windows=None):
     """Paint one static frame for the current surface of the orb window."""
     v, w, h = layout.view, layout.width, layout.height
     tr = v.language
@@ -478,6 +519,8 @@ def draw(c, art, layout, hover="", notice="", alert=None, chat=None, saving=(), 
             c.text(count, left, top + 12, width, 18, 11, 0xBEDAFF, True, 1)
         c.text(label, w - 18 - label_width, top, label_width, ROW, 12, ICE if link else fg, False, 2)
 
+    if layout.quota_height:
+        _quota(c, layout, windows)
     y = h - FOOTER
     c.box(1, y, w - 2, 1, EDGE)
     if hover == "board":

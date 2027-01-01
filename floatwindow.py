@@ -20,6 +20,7 @@ from switcher import (OPTIONS, WIDTH, HEADER, ROW, FOOTER, PAGES, CHAT_MIN, Chat
                       View, place, anchored, anchor, fit_chat, MIN_FONT, MAX_FONT)
 
 _WARNING_TIMER, _SPARK_TIMER, _ALERT_TIMER, _GLOW_TIMER = 1, 2, 3, 4
+_QUOTA_TIMER = 5
 SPARK_SECONDS = .42
 _WM_PAINT, _WM_CLOSE, _WM_ERASEBKGND = 15, 16, 20
 _WM_ACTIVATE = 6
@@ -90,8 +91,11 @@ def outline_region(g, size, scale, tiny, badge_size):
 class Panel:
     """Callbacks here never wait for the engine lock or start a Codex turn."""
 
-    def __init__(self, engine):
+    def __init__(self, engine, quota_reader=None):
         self.engine = engine
+        self.quota_reader = quota_reader
+        self.quota = self.quota_job = None
+        self.quota_due = 0.
         self.hwnd = self.icon = None
         self.view = View(enabled=True, compact=True)
         self.mode, self.page = "orb", 0
@@ -184,6 +188,8 @@ class Panel:
             self.return_to = "list" if old == "list" else "orb"
         if old == "list":
             self.page = self.layout.page
+            if self.hwnd and self.quota_reader:
+                self.u.KillTimer(self.hwnd, _QUOTA_TIMER)
         if old == "chat":
             self.chat.detach()
         self.clear_glow()
@@ -209,6 +215,8 @@ class Panel:
         if (old in ("list", "chat")) != (mode in ("list", "chat")):
             self._submit(compact=mode not in ("list", "chat"))
         self._bounds(self.pin, self.page)
+        if mode == "list":
+            self.refresh_quota()
         if mode == "chat":
             try:
                 self.chat.start(note)
@@ -227,6 +235,31 @@ class Panel:
                 self.remaining = self.alert[1]["seconds"]
             self.resume_alert()
         self.watch_display()
+
+    def refresh_quota(self):
+        """Only the open list polls. Never block the tray or the reply queue."""
+        if not self.hwnd or not self.layout.quota_height or self.quota_job is not None:
+            return
+        now = time.time()
+        if self.quota_due > now:
+            self.u.SetTimer(self.hwnd, _QUOTA_TIMER, max(100, round((self.quota_due - now) * 1000)), None)
+            return
+        if self.quota is not None:
+            self.quota = self.quota if self.quota and now - self.quota_due < 60 and all(
+                not item.reset or item.reset > now for item in self.quota) else None
+            self.redraw()
+        owner, job = self.view.owner, object()
+        self.quota_job = job
+
+        def read():
+            try:
+                windows = self.quota_reader(owner)
+            except Exception:
+                # An unsupported RPC or timeout must not disconnect an active chat.
+                windows = ()
+            tray.post_notice("quota", (owner, job, windows))
+
+        threading.Thread(target=read, daemon=True).start()
 
     def watch_display(self):
         """Arm a transition only while an automatic card or an unseen recap exists."""
@@ -397,9 +430,22 @@ class Panel:
         """All message, settings and worker events are delivered on the HWND thread."""
         if kind == "screen":
             self.screen_changed(data)
+        elif kind == "quota":
+            owner, job, windows = data
+            if self.quota_job is not job or self.view.owner != owner:
+                return
+            self.quota_job = None
+            now = time.time()
+            self.quota = tuple(item for item in windows if not item.reset or item.reset > now)
+            self.quota_due = min([now + (120 if self.quota else 60)] +
+                                 [item.reset for item in self.quota if item.reset])
+            if self.mode == "list":
+                self.redraw()
+                self.refresh_quota()
         elif kind == "elapsed":
             if self.mode == "list" and self.layout is data and not self.dragged:
-                self.layout = Layout(self.view, data.page, self.available, "list")
+                self.layout = Layout(self.view, data.page, self.available, "list",
+                                     show_quota=bool(self.quota_reader))
                 self.redraw()
         elif kind == "reveal":
             self.reveal()
@@ -633,7 +679,7 @@ class Panel:
             question = bool(self.alert and self.alert[0].kind == activity.QUESTION
                             and self.alert[1]["preview"] and self.alert[0].text)
             self.layout = Layout(self.view, page, self.available, self.mode, desired, self.upcoming(),
-                                 question=question)
+                                 question=question, show_quota=bool(self.quota_reader))
             size = (round(self.layout.width * scale), round(self.layout.height * scale))
             if moving or stretching:
                 origin = position
@@ -673,6 +719,9 @@ class Panel:
             self.page, self.pin = 0, ()
             self.saving.clear()
         self.view = value
+        if changed:
+            self.quota = self.quota_job = None
+            self.quota_due = 0.
         if changed or (value.chat_size != old.chat_size and not self.resize):
             self.chat_size = value.chat_size
         if changed:
@@ -729,6 +778,8 @@ class Panel:
                 if index is not None:
                     page = index // self.layout.limit
             self._bounds(self.pin, page)
+            if changed and self.mode == "list":
+                self.refresh_quota()
             if self.mode == "chat" and self.chat.note and not self.chat.note.demo:
                 previous = next((i for i in old.items if i.tid == self.chat.note.tid), None)
                 current = next((i for i in value.items if i.tid == self.chat.note.tid), None)
@@ -776,7 +827,7 @@ class Panel:
             return (self.size, badge(self.view, self.notice), bool(self.view.running), self.view.waiting,
                     self.glow.kind if self.glow else "")
         return (self.size, self.layout, self.hover, self.notice, self.alert, len(self.alerts),
-                tuple(self.chat.drafts), tuple(self.saving))
+                tuple(self.chat.drafts), tuple(self.saving), self.quota if self.mode == "list" else None)
 
     def paint(self, target):
         key = self._key()
@@ -788,7 +839,7 @@ class Panel:
                 self.frame = Canvas(target, *self.size, self.scale, self.icon)
             draw(self.frame, self.art, self.layout, self.hover, self.notice,
                  self.alert, self.chat, self.saving, len(self.alerts),
-                 self.glow.kind if self.glow else "")
+                 self.glow.kind if self.glow else "", self.quota)
             self.frame_key = key
         self.frame.blit(target)
         if self.spark and self.mode == "orb":
@@ -826,7 +877,8 @@ class Panel:
             self.redraw()
 
     def flip(self, steps):
-        new = Layout(self.view, self.layout.page + steps, self.available, self.mode)
+        new = Layout(self.view, self.layout.page + steps, self.available, self.mode,
+                     show_quota=bool(self.quota_reader))
         if new.page != self.layout.page:
             self.layout, self.hover = new, ""
             self.redraw()
@@ -1055,6 +1107,10 @@ class Panel:
                 self.enter("orb")
         elif msg == _WM_CLOSE:
             self.enter("orb")
+        elif msg == _TIMER and w == _QUOTA_TIMER:
+            self.u.KillTimer(self.hwnd, _QUOTA_TIMER)
+            if self.mode == "list":
+                self.refresh_quota()
         elif msg == _TIMER and w == _ALERT_TIMER:
             if self.mode == "alert" and self.expires:
                 left = self.expires - time.monotonic()

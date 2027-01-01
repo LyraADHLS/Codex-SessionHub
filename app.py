@@ -17,6 +17,7 @@ import nativereader
 import popups
 import pictures
 import localization
+import quota
 from engine import Engine, Invalid
 
 ROOT = Path(__file__).resolve().parent
@@ -285,7 +286,7 @@ def main():
                         float_changed=tray.refresh_floating, notify=tray.post_notice,
                         fullscreen=displaymode.fullscreen)
         board = Dashboard(engine)
-        panel = floatwindow.Panel(engine)
+        panel = floatwindow.Panel(engine, quota_reader=quota.read)
 
         def ready():
             threading.Thread(target=engine.run, args=(panel.check_display,), daemon=True).start()
