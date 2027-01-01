@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [使用手册](GUIDE.md) · [开发与构建](../CONTRIBUTING.md) · [安全反馈](../SECURITY.md)
 
-**尚在开发中 · Under active development**　[1.25.0 Preview 1 双语发布说明 / Bilingual release notes](releases/v1.25.0-preview.1.md)
+**尚在开发中 · Under active development**　[1.25.1 Preview 1 双语发布说明 / Bilingual release notes](releases/v1.25.1-preview.1.md)
 
 下方按时间倒序记录变更。早期候选版本包含已移除的功能，实际操作请以当前使用手册为准。
 
@@ -25,6 +25,12 @@
 - [ ] 检查压缩包清单。使用解压后的程序完成自检和人工试用，再决定是否发布标签及附件。
 
 </details>
+
+## 1.25.1
+
+- 悬浮球回复框改用 Windows 原生纯文本输入。拼音选词期间保持输入框大小，确认后再换行展开，减少文字重叠、残留和候选框偏移。
+- 光标随界面缩放加宽。点输入框内的留白也能继续打字，长草稿可用滚轮上下查看。
+- 修复连续回复时中文输入失效的问题。粘贴截图只处理一次，避免把剪贴板里的文字一起插入。
 
 ## 1.25.0
 

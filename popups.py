@@ -57,6 +57,8 @@ def setup(user):
     bind(user.ReleaseDC, C.c_int, W.HWND, W.HDC)
     bind(user.SetWindowLongW, W.LONG, W.HWND, C.c_int, W.LONG)
     bind(user.SetFocus, W.HWND, W.HWND)
+    bind(user.EnableWindow, W.BOOL, W.HWND, W.BOOL)
+    bind(user.GetActiveWindow, W.HWND)
     bind(user.GetForegroundWindow, W.HWND)
     bind(user.IsWindowVisible, W.BOOL, W.HWND)
     bind(user.IsIconic, W.BOOL, W.HWND)
@@ -64,7 +66,11 @@ def setup(user):
     bind(user.GetWindowTextLengthW, C.c_int, W.HWND)
     bind(user.GetWindowTextW, C.c_int, W.HWND, W.LPWSTR, C.c_int)
     bind(user.MoveWindow, W.BOOL, W.HWND, C.c_int, C.c_int, C.c_int, C.c_int, W.BOOL)
+    bind(user.UpdateWindow, W.BOOL, W.HWND)
     bind(user.ShowScrollBar, W.BOOL, W.HWND, C.c_int, W.BOOL)
+    if hasattr(user, "GetDpiForWindow"):
+        bind(user.GetDpiForWindow, W.UINT, W.HWND)
+    nativeinput.setup(user)
     nativereader.setup(user)
 
 
@@ -94,9 +100,11 @@ class Conversation:
 
     def __init__(self, panel):
         self.panel = panel
+        self.text_services = None
         self.reader = self.editor = self.font = self.input_proc = None
         self.font_scale = None
         self.edit_line = 0
+        self.rich_editor = self.composing = self.layout_pending = False
         self.editor_scroll = self.reflowing = self.expanded_context = False
         self.edit_rows, self.jump, self.side = 1, "", 0
         self.face = ""
@@ -108,6 +116,7 @@ class Conversation:
         self.content = ""
         self.source_refs, self.source_styles = (), None
         self.previous_window = None
+        self.resume_input = False
 
     @property
     def u(self):
@@ -166,7 +175,7 @@ class Conversation:
         self.u.SetForegroundWindow(self.hwnd)
         self.u.SetFocus(self.editor)
         if self.busy:
-            self.u.SendMessageW(self.editor, 0xCF, 1, 0)
+            self.lock_input()
             self.hint = "正在发送…"
             self.set_text("正在等待入队结果…")
         elif note.demo:
@@ -195,11 +204,15 @@ class Conversation:
                 self.u.DestroyWindow(child)
         if self.document:
             self.document.release()
+        if self.text_services:
+            self.text_services.CoUninitialize()
+            self.text_services = None
         if self.font:
             self.panel.g.DeleteObject(self.font)
         self.reader = self.editor = self.font = self.input_proc = None
         self.font_scale = None
         self.edit_line = 0
+        self.rich_editor = self.composing = self.layout_pending = False
         self.editor_scroll = self.reflowing = self.expanded_context = False
         self.edit_rows, self.jump, self.side = 1, "", 0
         self.face = ""
@@ -207,6 +220,7 @@ class Conversation:
         self.view = self.note = self.pending = self.token = None
         self.content = self.title = self.model = self.busy = self.hint = ""
         self.source_refs, self.source_styles = (), None
+        self.resume_input = False
         self.u.SetWindowLongW(self.hwnd, -20, 0x08000088)
         target, self.previous_window = self.previous_window, None
         if (target and target != self.hwnd and self.u.GetForegroundWindow() == self.hwnd
@@ -218,14 +232,14 @@ class Conversation:
         first = not self.editor
         mark = self.document.reading_position() if not first else None
         if not self.editor:
+            self.text_services = nativeinput.start_text_services()
             common = 0x40000000 | 0x0004 | 0x0040
             self.document = nativereader.Reader(self, common | 0x00200000 | 0x0800, PAPER)
             self.reader = self.document.hwnd
-            self.editor = u.CreateWindowExW(0, "EDIT", "", common | 0x1000 | 0x10000,
-                                            0, 0, 1, 1, self.hwnd, None, self.panel.module, None)
+            self.editor, self.rich_editor = nativeinput.create(self, common | 0x1000 | 0x10000,
+                                                               color(FIELD))
             if not self.reader or not self.editor:
                 raise OSError("无法创建回复框")
-            u.SendMessageW(self.editor, 0xC5, 6000, 0)
             self.input_proc = nativeinput.attach(self)
             for child in (self.reader, self.editor):
                 theme_control(child)
@@ -241,6 +255,8 @@ class Conversation:
             for child in (self.reader, self.editor):
                 u.SendMessageW(child, 0x30, self.font, 1)
             self.edit_line = self.line_height()
+            if self.rich_editor:
+                nativereader.format_editor(self, ICE)
         self.resize_reader()
         if new_font and font and self.content:
             self._display()
@@ -272,7 +288,7 @@ class Conversation:
     def draw_placeholder(self, hwnd, dc):
         # Multiline EDIT does not support EM_SETCUEBANNER. This hint never
         # becomes part of the draft, selection, IME composition or clipboard.
-        if not self.font or not self.note or self.note.demo:
+        if not self.font or not self.note or self.note.demo or self.u.GetFocus() == hwnd:
             return
         own = not dc
         dc = dc or self.u.GetDC(hwnd)
@@ -290,42 +306,61 @@ class Conversation:
             g.SetBkMode(dc, bk)
             g.SelectObject(dc, old)
             if own:
-                u.ReleaseDC(hwnd, dc)
+                self.u.ReleaseDC(hwnd, dc)
 
     def arrange_editor(self, force=False):
-        if not self.editor or self.reflowing:
+        # While choosing a word, let the control scroll its preedit in place.
+        # Resizing can strand the candidate list one line above the caret.
+        if not self.editor or self.reflowing or (self.composing and not force):
             return
         self.reflowing = True
         try:
             # Keep the textarea a single line at rest. Width changes can rewrap
             # drafts, so obtain the actual row count from EDIT after moving it.
             if force:
-                self.u.MoveWindow(self.editor, *(round(v * self.scale) for v in self.boxes.editor), True)
+                self.u.MoveWindow(self.editor, *(round(v * self.scale) for v in self.boxes.editor), False)
             count = self.u.SendMessageW(self.editor, 0xBA, 0, 0)
             limit = 4
             if self.boxes.height < 414:
                 limit = 2 if self.images else 3
             rows = min(max(1, count), limit)
-            if rows != self.edit_rows:
+            resized = rows != self.edit_rows
+            if resized:
                 mark = self.document.reading_position()
                 self.edit_rows = rows
-                self.u.MoveWindow(self.editor, *(round(v * self.scale) for v in self.boxes.editor), True)
+                self.u.MoveWindow(self.editor, *(round(v * self.scale) for v in self.boxes.editor), False)
                 self.move_reader()
                 self.document.restore_position(mark)
                 self.redraw()
             show = count > limit
             if show != self.editor_scroll:
                 self.editor_scroll = show
-                self.u.ShowScrollBar(self.editor, 1, show)
+                if not self.rich_editor:
+                    self.u.ShowScrollBar(self.editor, 1, show)
+            if resized or force:
+                if not self.composing:
+                    self.u.SendMessageW(self.editor, 0xB7, 0, 0)  # EM_SCROLLCARET
+                # Repaint once at the final size. Otherwise a copy of the old
+                # last line can stay visible until the next idle WM_PAINT.
+                self.u.InvalidateRect(self.editor, None, True)
+                self.u.UpdateWindow(self.editor)
         finally:
             self.reflowing = False
+
+    def defer_editor(self):
+        # EN_CHANGE can fire inside composition or painting. Move child windows
+        # only after the native control has finished updating its text and caret.
+        if self.editor and not self.layout_pending:
+            self.layout_pending = bool(self.u.PostMessageW(self.editor, nativeinput.REFLOW, 0, 0))
 
     def update_editor_scroll(self):
         self.arrange_editor()
         self.update_jump()
 
     def update_jump(self):
-        if self.reflowing or not self.document or not self.editor:
+        # A new reply may add a button beside the draft. Reserve its width
+        # after WM_IME_ENDCOMPOSITION so live pinyin stays under its candidates.
+        if self.composing or self.reflowing or not self.document or not self.editor:
             return
         pos, limit = self.document.scroll_info()
         jump = ("end" if pos < limit * .52 else "top") if limit > 1 else ""
@@ -420,7 +455,7 @@ class Conversation:
             return ""
         buf = C.create_unicode_buffer(self.u.GetWindowTextLengthW(self.editor) + 1)
         self.u.GetWindowTextW(self.editor, buf, len(buf))
-        return buf.value.replace("\r\n", "\n")
+        return buf.value.replace("\r\n", "\n").replace("\r", "\n")
 
     def work(self, operation, *args):
         note, token, engine = self.note, self.token, self.panel.engine
@@ -464,7 +499,7 @@ class Conversation:
         if not self.note or note.demo or self.note.tid != note.tid:
             return
         self.pending = note
-        if (not self.busy and not self.body().strip() and not self.images
+        if (not self.busy and not self.composing and not self.body().strip() and not self.images
                 and not self.expanded_context and not self.jump):
             self.refresh()
         elif self.busy != "send":
@@ -486,7 +521,11 @@ class Conversation:
                 self.panel.redraw()
                 return
             self.busy, self.hint = "", hint
-            self.u.SendMessageW(self.editor, 0xCF, 0, 0)
+            self.u.EnableWindow(self.editor, True)
+            if (self.resume_input and self.u.GetActiveWindow() == self.hwnd
+                    and self.u.GetFocus() in (None, self.hwnd)):
+                self.u.SetFocus(self.editor)
+            self.resume_input = False
             if ok:
                 body = self.body().strip()
                 if self.images:
@@ -578,8 +617,13 @@ class Conversation:
                     self.incoming(self.pending)
                 self.redraw()
 
+    def lock_input(self):
+        # Toggling EM_SETREADONLY can detach the IME for the next reply.
+        self.resume_input = self.u.GetFocus() == self.editor
+        self.u.EnableWindow(self.editor, False)
+
     def send(self):
-        if not self.note or self.note.demo or self.busy:
+        if not self.note or self.note.demo or self.busy or self.composing:
             return
         if self.view is None or self.pending:
             self.refresh()
@@ -589,7 +633,7 @@ class Conversation:
             self.hint = "请输入回复或添加图片。"
         else:
             self.busy = "send"
-            self.u.SendMessageW(self.editor, 0x00CF, 1, 0)  # EM_SETREADONLY
+            self.lock_input()
             self.hint = "发送中…"
             self.work("send", dict(self.view), body, tuple(i[0] for i in self.images))
         self.redraw()
@@ -618,6 +662,8 @@ class Conversation:
         y = box.footer - 40
         yield "image", "image", (25, y, 34, 32), "icon"
         if self.pending or (not self.view and not self.busy):
+            if self.composing and self.side != 62:
+                return
             label = tr("查看更新") if self.pending else tr("重新读取")
             yield "refresh", label, (w - 117, y, 90, 32), "solid"
         else:
@@ -634,6 +680,9 @@ class Conversation:
         for key, _, (left, top, width, height), _ in self.actions():
             if left <= x < left + width and top <= y < top + height:
                 return key
+        if (self.note and not self.note.demo and box.field <= y < box.footer
+                and 18 <= x < box.width - 18):
+            return "focus"
         return "drag" if 0 <= x < box.width and 0 <= y < 51 else ""
 
     def can_toggle(self):
@@ -642,6 +691,9 @@ class Conversation:
         return not self.pending or self.boxes.width >= 500
 
     def click(self, key):
+        if key == "focus" and self.editor:
+            self.u.SetFocus(self.editor)
+            return
         if key == "grow":
             self.panel.toggle_reading()
             return

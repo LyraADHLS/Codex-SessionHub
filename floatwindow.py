@@ -1008,8 +1008,8 @@ class Panel:
         elif msg in (0x133, 0x138) and self.mode == "chat":
             return self.chat.field_color(w, l)
         elif (msg == 0x111 and w >> 16 == 0x300 and self.mode == "chat"
-              and l == self.chat.editor):  # WM_COMMAND / EN_CHANGE
-            self.chat.update_editor_scroll()
+              and l and l == self.chat.editor):  # WM_COMMAND / EN_CHANGE
+            self.chat.defer_editor()
         elif (msg == 0x4E and w == nativereader.CONTROL_ID and l
               and self.mode == "chat" and self.chat.document):
             return self.chat.document.notify(l)

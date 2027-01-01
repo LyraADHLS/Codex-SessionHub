@@ -93,6 +93,21 @@ def library():
     return C.WinDLL("msftedit.dll", winmode=0x800)
 
 
+def format_editor(card, ink):
+    """Match the editor's native paragraph metrics to its measured pixel rows."""
+    send, hwnd = card.u.SendMessageW, card.editor
+    fmt = _Format2(size=C.sizeof(_Format2), mask=_COLOR, color=color(ink))
+    send(hwnd, 0x400 + 68, 0, C.addressof(fmt))
+    margin = max(3, round(3 * card.scale))
+    send(hwnd, 0xD3, 3, margin | (margin << 16))  # EM_SETMARGINS
+    if card.edit_line:
+        dpi = card.u.GetDpiForWindow(hwnd) if hasattr(card.u, "GetDpiForWindow") else 0
+        dpi = dpi or round(96 * card.scale)
+        para = _Paragraph(size=C.sizeof(_Paragraph), mask=0x100 | 0x40 | 0x80,
+                          line=round(card.edit_line * 1440 / dpi), rule=4)
+        send(hwnd, 0x400 + 71, 0, C.addressof(para))
+
+
 class Reader:
     def __init__(self, card, style, paper):
         self.card = card
@@ -321,19 +336,12 @@ class Reader:
         if msg == 0x20A and not w & 0x0C:
             # The editor is normally focused. Route both children through the
             # same scroll path and accumulate high resolution trackpad deltas.
-            lines = W.UINT(3)
-            self.card.u.SystemParametersInfoW(0x68, 0, C.byref(lines), 0)
-            self.wheel_delta -= C.c_short(w >> 16).value
-            steps = int(self.wheel_delta / 120)
-            self.wheel_delta -= steps * 120
-            if steps:
+            self.wheel_delta, command = nativeinput.wheel(self.card.u, self.wheel_delta, w)
+            if command:
                 if self.preview:
                     self.preview = ""
                     self.card.redraw()
-                if lines.value == 0xFFFFFFFF:
-                    self.send(0x115, 3 if steps > 0 else 2)
-                elif lines.value:
-                    self.send(0xB6, 0, steps * min(100, lines.value))
+                self.send(*command)
             return 0
         if not self.refs:
             return
