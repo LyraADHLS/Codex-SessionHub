@@ -8,11 +8,22 @@ import switcher as sw
 
 
 class SwitcherTests(unittest.TestCase):
+    def test_reading_options_stay_independent_of_notifications_and_sign_out(self):
+        layout = sw.Layout(sw.View("u", True, options=(False,) * len(sw.OPTIONS)), mode="settings")
+        empty = sw.Layout(sw.View(), mode="settings")
+        for x, y, key in ((135, 18, "font"), (140, 52, "smaller"), (216, 52, "bigger")):
+            self.assertEqual(layout.hit(x, sw.TYPE_TOP + y), key)
+            self.assertEqual(empty.hit(x, sw.TYPE_TOP + y), "")
+        self.assertEqual(layout.hit(175, sw.TYPE_TOP + 54), "")
+        for stored in (None, {"font": "../files.ttf", "fontSize": 100},
+                       {"font": [], "fontSize": True}, {"fontSize": 18.0}):
+            self.assertEqual(sw.preferences(stored), sw.DEFAULTS)
+
     def test_only_the_conversation_expands_and_fits_the_work_area(self):
         view = sw.View("user", True, True, chat_size=(768, 800))
         self.assertEqual(sw.Layout(view, mode="orb").width, 44)
-        self.assertEqual(sw.Layout(view, mode="list").width, 248)
-        self.assertEqual(sw.Layout(view, mode="alert").width, 268)
+        self.assertEqual(sw.Layout(view, mode="list").width, 316)
+        self.assertEqual(sw.Layout(view, mode="alert").width, 284)
         self.assertEqual(sw.Layout(view, mode="chat").width, 768)
         self.assertEqual(sw.fit_chat((), (0, 0, 3072, 1824), 2), (540, 588))
         self.assertEqual(sw.fit_chat(view.chat_size, (-1050, 10, 0, 935), 1.75), (600, 528))
@@ -85,20 +96,20 @@ class SwitcherTests(unittest.TestCase):
 
     def test_pagination_boundaries_cannot_target_a_neighbor_or_empty_row(self):
         v = sw.View("u", True, items=tuple(
-            sw.Item(str(i), "标题", "", "", "running", False) for i in range(11)))
+            sw.Item(str(i), "标题", "", "", "running", False) for i in range(13)))
         first = sw.Layout(v)
         self.assertEqual(first.pages, 3)
         self.assertEqual(first.hit(40, sw.HEADER - 1), "drag")
         self.assertEqual(first.hit(40, sw.HEADER), "0")
         self.assertEqual(first.hit(40, sw.HEADER + sw.ROW), "1")
         self.assertEqual(first.hit(40, sw.HEADER + sw.ROW * sw.MAX_ROWS), "board")
-        self.assertEqual(first.hit(155, first.height - 19), "")
-        self.assertEqual(first.hit(225, first.height - 19), "next")
+        self.assertEqual(first.hit(sw.WIDTH - 94, first.height - 19), "")
+        self.assertEqual(first.hit(sw.WIDTH - 20, first.height - 19), "next")
         last = sw.Layout(v, 99)
-        self.assertEqual(last.hit(40, sw.HEADER), "10")
+        self.assertEqual(last.hit(40, sw.HEADER), "12")
         self.assertEqual(last.hit(40, sw.HEADER + sw.ROW), "")
-        self.assertEqual(last.hit(155, last.height - 19), "prev")
-        self.assertEqual(last.hit(225, last.height - 19), "")
+        self.assertEqual(last.hit(sw.WIDTH - 94, last.height - 19), "prev")
+        self.assertEqual(last.hit(sw.WIDTH - 20, last.height - 19), "")
         self.assertEqual(last.hit(-1, 20), "")
         self.assertEqual(sw.Layout(v, -10, 230).limit, 3)
         self.assertEqual(sw.Layout(v, 1, 230).hit(26, 70), "3")
@@ -141,15 +152,15 @@ class SwitcherTests(unittest.TestCase):
 
     def test_header_compact_and_disconnected_views(self):
         layout = sw.Layout(sw.View("user", True))
-        self.assertEqual(layout.hit(196, 21), "settings")
-        self.assertEqual(layout.hit(228, 26), "collapse")
+        self.assertEqual(layout.hit(sw.WIDTH - 52, 21), "settings")
+        self.assertEqual(layout.hit(sw.WIDTH - 20, 26), "collapse")
         self.assertEqual(layout.hit(90, 78), "")
         compact = sw.Layout(sw.View("user", True, True))
         self.assertEqual(compact.hit(22, 20), "expand")
         self.assertEqual(compact.hit(150, 20), "")
         waiting = sw.Layout(sw.View(enabled=True))
-        self.assertEqual(waiting.hit(196, 21), "settings")
-        self.assertEqual(waiting.hit(228, 26), "collapse")
+        self.assertEqual(waiting.hit(sw.WIDTH - 52, 21), "settings")
+        self.assertEqual(waiting.hit(sw.WIDTH - 20, 26), "collapse")
 
     def test_dock_and_restore_after_monitor_change_or_collapse(self):
         work = (-1920, -100, 0, 980)
@@ -186,7 +197,7 @@ class SwitcherTests(unittest.TestCase):
             self.assertEqual(confirmation.hit(118, 140), "")
         alert = sw.Layout(view, mode="alert")
         self.assertEqual(alert.hit(172, 51), "read")
-        self.assertEqual(alert.hit(268, 20), "")
+        self.assertEqual(alert.hit(alert.width, 20), "")
 
     def test_bad_old_window_settings_use_defaults(self):
         for pos in (True, "abc", [1], [None, 5], [1, False], [0, 9999999]):

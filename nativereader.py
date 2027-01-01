@@ -5,24 +5,26 @@ from functools import lru_cache
 
 from floatpaint import bind, color
 import nativeinput
+import typography
 
 
 CONTROL_ID = 0x51
-LEADING = 1.57
+LEADING = 1.70
 _BOLD, _SIZE, _FACE, _BACKGROUND = 1, 0x80000000, 0x20000000, 0x04000000
 # Ink, relative point size, bold, fixed-width face, optional background.
-_BODY = (0xE0E7F3, 1., False, False, None)
+_BODY = (0xD4D8E2, 1., False, False, None)
 _STYLES = {
-    "assistant": (0x76DEEE, .86, True, False, None),
+    "assistant": (0x95BDFA, .86, True, False, None),
     "user": (0xBAAFFE, .85, True, False, None),
     "progress": (0x8FAACA, .83, True, False, None),
     "notice": (0x82DBBB, .85, True, False, None),
-    "plain": (0xCFD9EE, .97, False, False, None),
-    "update": (0xB5C6E0, .94, False, False, None),
-    "title": (0xF6F8FF, 1.18, True, False, None),
-    "heading": (0xF0F4FF, 1.06, True, False, None),
-    "strong": (0xF6F8FF, 1., True, False, None),
-    "marker": (0x79D7F3, .95, True, False, None),
+    "plain": (0xD4D8E2, .97, False, False, None),
+    "update": (0xB7C0D3, .94, False, False, None),
+    "title": (0xF1F3F9, 1.31, True, False, None),
+    "heading": (0xEEF0F5, 1.06, True, False, None),
+    "strong": (0xEEF0F5, 1., True, False, None),
+    "marker": (0x95A8C9, 1., True, False, None),
+    "symbol": (0x8FBEFF, .98, False, False, None),
     "code": (0xB7E7D9, .96, False, True, 0x1D3245),
     "language": (0x8FD7C6, .85, True, True, None),
     "pre": (0xCBE6E2, .94, False, True, 0x16263A),
@@ -42,6 +44,9 @@ class _Scroll(C.Structure):
 
 
 def setup(user):
+    bind(user.SystemParametersInfoW, W.BOOL, W.UINT, W.UINT, W.LPVOID, W.UINT)
+    bind(user.GetClientRect, W.BOOL, W.HWND, C.POINTER(W.RECT))
+    bind(user.GetWindowLongW, W.LONG, W.HWND, C.c_int)
     bind(user.GetScrollInfo, W.BOOL, W.HWND, C.c_int, C.POINTER(_Scroll))
 
 
@@ -93,10 +98,13 @@ class Reader:
         self.card = card
         self.refs = {}
         self.styles = None
+        self.balance, self.indents = {}, {}
+        self.resources, self.compact = (), False
         self.preview = ""
         self.pressed = self.released = None
         self.hwnd = None
         self.proc = None
+        self.wheel_delta = 0
         try:
             library()
             self.hwnd = self.create("RICHEDIT50W", style)
@@ -114,7 +122,7 @@ class Reader:
                 self.send(0x400 + 91, 0)                     # EM_AUTOURLDETECT
                 self.send(0x400 + 53, 0, 100000)             # EM_EXLIMITTEXT
                 self.send(0x400 + 69, 0, 0x04000000)         # ENM_LINK
-            self.proc = nativeinput.subclass(self.hwnd, self.mouse)
+            self.proc = nativeinput.subclass(self.hwnd, self.mouse, self.after_scroll)
         except Exception:
             card.u.DestroyWindow(self.hwnd)
             raise
@@ -128,23 +136,42 @@ class Reader:
         # has not collected the subclass callback yet.
         self.refs.clear()
         self.styles = None
+        self.balance, self.indents = {}, {}
+        self.resources = ()
         self.preview = ""
         self.pressed = self.released = self.proc = self.card = None
 
     def send(self, msg, w=0, l=0):
         return self.card.u.SendMessageW(self.hwnd, msg, w, l)
 
+    def scroll_info(self):
+        # RichEdit retains the old range after removing its scroll bar.
+        if not self.card.u.GetWindowLongW(self.hwnd, -16) & 0x00200000:  # GWL_STYLE / WS_VSCROLL
+            return 0, 0
+        bar = _Scroll(size=C.sizeof(_Scroll), mask=7)
+        if not self.card.u.GetScrollInfo(self.hwnd, 1, C.byref(bar)) or not bar.page:
+            return 0, 0
+        return bar.position, max(0, bar.maximum + 1 - bar.page)
+
+    def after_scroll(self, hwnd, msg, w, l):
+        if (msg in (0x20A, 0x115, 0x100, 0xB6, 0x202) and self.card
+                and hasattr(self.card, "update_jump")):
+            self.card.update_jump()
+
     def reading_position(self):
         """Remember a character, not a line number that changes when text wraps."""
-        bar = _Scroll(size=C.sizeof(_Scroll), mask=7)
-        if (not self.card.u.GetScrollInfo(self.hwnd, 1, C.byref(bar))
-                or bar.position + bar.page >= bar.maximum):
+        pos, limit = self.scroll_info()
+        if not limit or not pos:
+            return 0
+        if pos >= limit - 1:
             return None
         return self.send(0xBB, self.send(0xCE))  # EM_LINEINDEX, EM_GETFIRSTVISIBLELINE
 
     def restore_position(self, index):
         if index is None:
             self.send(0x115, 7)
+        elif not index:
+            self.send(0x115, 6)
         else:
             line = self.send(0xC9, max(index, 0))  # EM_LINEFROMCHAR
             delta = line - self.send(0xCE)
@@ -160,26 +187,65 @@ class Reader:
         if style == "link":
             # Link identity comes exclusively from signed reference spans.
             fmt = _Format(size=C.sizeof(_Format), mask=_COLOR | _LINK | _UNDERLINE,
-                          effects=_LINK | _UNDERLINE, color=color(0x6BCFFF))
+                          effects=_LINK | _UNDERLINE, color=color(0x8FBEFF))
         else:
             ink, scale, bold, mono, paper = _STYLES.get(style, _BODY)
             fmt = _Format2(size=C.sizeof(_Format2),
                            mask=_COLOR | _LINK | _UNDERLINE | _BOLD | _SIZE | _FACE | _BACKGROUND,
                            effects=(_BOLD if bold else 0) | (_BACKGROUND if paper is None else 0),
                            color=color(ink), height=round(self.em * scale), background=color(paper or 0),
-                           name="Consolas" if mono else "Microsoft YaHei UI")
+                           name="Consolas" if mono else "Segoe UI Symbol" if style == "symbol" else
+                           getattr(self.card, "face", "Microsoft YaHei UI"))
         return self.send(0x400 + 68, 1, C.addressof(fmt))  # EM_SETCHARFORMAT
 
     def paragraph(self, start, gap=0, left=0, hanging=0, tabs=(), kind="", end=None):
         self.select(start, (start if end is None else end) if kind else -1)
-        leading = LEADING + (.18 if kind == "title" else 0)
-        para = _Paragraph(size=C.sizeof(_Paragraph), mask=0x100 | 0x40 | 0x80 | 1 | 4 | 16,
+        leading = LEADING + (.32 if kind == "title" else 0)
+        para = _Paragraph(size=C.sizeof(_Paragraph), mask=0x100 | 0x40 | 0x80 | 1 | 2 | 4 | 16,
                           before=round(gap * self.em / 15), left=round(left * self.em),
                           hanging=round(hanging * self.em), line=round(self.em * leading),
                           rule=4, count=len(tabs))
         for k, tab in enumerate(tabs):
             para.tabs[k] = round(tab * self.em)
         self.send(0x400 + 71, 0, C.addressof(para))  # EM_SETPARAFORMAT
+
+    def rewrap(self, retry=True):
+        """Keep short CJK clauses intact and reclaim whitespace in a short viewport."""
+        if not self.rich or not (self.balance or self.resources):
+            return
+        bounds = W.RECT()
+        if not self.card.u.GetClientRect(self.hwnd, C.byref(bounds)):
+            return
+        em = self.em * self.card.scale / 15
+        room = (bounds.right - bounds.left) / em
+        original = None
+        compact = (bounds.bottom - bounds.top) < 23 * em
+        if self.resources and compact != self.compact:
+            original = _Range()
+            self.send(0x400 + 52, 0, C.addressof(original))
+            for start, gap, *_, end in self.resources:
+                self.select(start, end)
+                before = round((12 if compact else gap) * self.em / 15)
+                para = _Paragraph(size=C.sizeof(_Paragraph), mask=0x40, before=before)
+                self.send(0x400 + 71, 0, C.addressof(para))
+            self.compact = compact
+        for start, (total, split) in self.balance.items():
+            right = round((room - split - .55) * self.em) if split + .75 < room < total else 0
+            if right != self.indents.get(start, 0):
+                if original is None:
+                    original = _Range()
+                    self.send(0x400 + 52, 0, C.addressof(original))  # EM_EXGETSEL
+                self.select(start, start)
+                para = _Paragraph(size=C.sizeof(_Paragraph), mask=2, right=right)
+                self.send(0x400 + 71, 0, C.addressof(para))
+                self.indents[start] = right
+        if original is not None:
+            self.select(original.start, original.end)
+            # A shorter paragraph can remove the native scroll bar. Rebalance
+            # once against the newly available text width.
+            old_width = bounds.right
+            if retry and self.card.u.GetClientRect(self.hwnd, C.byref(bounds)) and bounds.right != old_width:
+                self.rewrap(False)
 
     def display(self, text, refs, styles=None):
         self.preview, self.refs, self.styles = "", {}, styles
@@ -192,9 +258,12 @@ class Reader:
                 font = _Format(size=C.sizeof(_Format))
                 self.send(0x400 + 58, 0, C.addressof(font))  # EM_GETCHARFORMAT
                 self.em = font.height if font.height > 0 else 225
+                self.balance, self.indents = typography.clause_breaks(text), {}
                 self.format(0, -1)
                 self.paragraph(0)
                 runs, paragraphs = styles or ((), ())
+                self.resources = [p for p in paragraphs if p[5] == "resources"]
+                self.compact = False
                 for paragraph in paragraphs:
                     self.paragraph(*paragraph)
                 for run in runs:
@@ -203,8 +272,9 @@ class Reader:
                     span = (ref["start"], ref["end"])
                     if self.format(*span, "link"):
                         self.refs[span] = ref
-            self.send(0xB1, -1, -1)
-            self.send(0x115, 7)  # WM_VSCROLL, SB_BOTTOM
+                self.rewrap()
+            self.send(0xB1, 0, 0)
+            self.send(0x115, 6)  # WM_VSCROLL, SB_TOP
         finally:
             self.send(0x0B, 1)
             self.card.u.InvalidateRect(self.hwnd, None, True)
@@ -238,8 +308,32 @@ class Reader:
         return ""
 
     def mouse(self, hwnd, msg, w, l):
+        if msg == 0x100 and w == 0x74:
+            self.card.click("refresh")
+            return 0
         if msg == 0x100 and w == 27:
-            self.card.u.PostMessageW(self.card.hwnd, 0x10, 0, 0)
+            self.card.u.PostMessageW(self.card.hwnd, nativeinput.ESCAPE, 0, 0)
+            return 0
+        if (msg == 0x115 and w == 7) or (msg == 0x100 and w == 35):
+            # RichEdit estimates the height of an unvisited long document.
+            # Measure it once before jumping so a single End reaches the last line.
+            self.send(0xBA)
+        if msg == 0x20A and not w & 0x0C:
+            # The editor is normally focused. Route both children through the
+            # same scroll path and accumulate high resolution trackpad deltas.
+            lines = W.UINT(3)
+            self.card.u.SystemParametersInfoW(0x68, 0, C.byref(lines), 0)
+            self.wheel_delta -= C.c_short(w >> 16).value
+            steps = int(self.wheel_delta / 120)
+            self.wheel_delta -= steps * 120
+            if steps:
+                if self.preview:
+                    self.preview = ""
+                    self.card.redraw()
+                if lines.value == 0xFFFFFFFF:
+                    self.send(0x115, 3 if steps > 0 else 2)
+                elif lines.value:
+                    self.send(0xB6, 0, steps * min(100, lines.value))
             return 0
         if not self.refs:
             return

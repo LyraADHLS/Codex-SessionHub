@@ -358,7 +358,7 @@ class RecapTests(unittest.TestCase):
         p._submit.assert_called_once_with(compact=False)
         p.engine.floating_view = sw.View("demo", True, True, counts=(2, 0))
         p.refresh()  # An in-flight badge update must not consume the target page.
-        entries = tuple(sw.Item(i, i, "", "", "completed", 1) for i in "bcdefa")
+        entries = tuple(sw.Item(i, i, "", "", "completed", 1) for i in "bcdefga")
         p.engine.floating_view = sw.View("demo", True, False, items=entries)
         p.refresh()
         self.assertEqual((p.mode, p.layout.page), ("list", 1))

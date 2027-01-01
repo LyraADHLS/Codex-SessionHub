@@ -8,6 +8,8 @@ from floatpaint import bind
 import pictures
 import localization
 
+ESCAPE = 0x8000 + 0x51
+
 
 class _OpenFile(C.Structure):
     _fields_ = [
@@ -102,7 +104,7 @@ def _pressed(user, code):
     return user.GetKeyState(code) < 0
 
 
-def subclass(control, handle):
+def subclass(control, handle, after=None):
     """Keep the returned callback alive until the child receives WM_NCDESTROY."""
     common = C.WinDLL("comctl32")
     result, number = C.c_ssize_t, C.c_size_t
@@ -120,7 +122,10 @@ def subclass(control, handle):
             result = handle(hwnd, msg, w, l)
             if result is not None:
                 return result
-        return common.DefSubclassProc(hwnd, msg, w, l)
+        result = common.DefSubclassProc(hwnd, msg, w, l)
+        if after and msg != 0x0082:
+            after(hwnd, msg, w, l)
+        return result
 
     if not common.SetWindowSubclass(control, dispatch, 1, 0):
         raise OSError("无法连接对话控件。")
@@ -144,7 +149,16 @@ def attach(card):
                 last_commit = time.monotonic()
             elif msg == 0x0100 and w == 27 and not composing:
                 # Let this callback finish before the parent releases its child controls.
-                card.u.PostMessageW(card.hwnd, 0x0010, 0, 0)
+                card.u.PostMessageW(card.hwnd, ESCAPE, 0, 0)
+                return 0
+            elif msg == 0x20A and not card.editor_scroll:
+                return card.document.send(msg, w, l)
+            elif msg == 0x0100 and w == 0x74 and not composing:  # F5
+                card.click("refresh")
+                return 0
+            elif (msg == 0x100 and not composing and not _pressed(u, 0x10)
+                  and w in (33, 34, 35, 36) and not card.u.GetWindowTextLengthW(hwnd)):
+                card.document.send(0x115, {33: 2, 34: 3, 35: 7, 36: 6}[w])
                 return 0
             elif msg == 0x0100 and w == 13:  # WM_KEYDOWN / VK_RETURN
                 if not composing and not _pressed(u, 0x10):
@@ -170,4 +184,10 @@ def attach(card):
             card.redraw()
             return 0
 
-    return subclass(card.editor, editor)
+    def placeholder(hwnd, msg, w, l):
+        if msg == 0x0C:  # Multiline EDIT omits EN_CHANGE for WM_SETTEXT.
+            card.update_editor_scroll()
+        if msg in (0x0F, 0x317, 0x318) and not composing and not card.u.GetWindowTextLengthW(hwnd):
+            card.draw_placeholder(hwnd, w)
+
+    return subclass(card.editor, editor, placeholder)

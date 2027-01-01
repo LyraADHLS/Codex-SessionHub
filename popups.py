@@ -1,40 +1,42 @@
 """In-place conversation editor for the single Codex SessionHub orb HWND."""
 import ctypes as C
 from ctypes import wintypes as W
+from dataclasses import replace
 import threading
 import uuid
 
+import notices
 from engine import Invalid
 import nativeinput
 import nativereader
 import pictures
 import thumbnails
-from floatpaint import AQUA, FAINT, ICE, MINT, NIGHT, LILAC, bind, color, graphics
+from floatpaint import (AQUA, FAINT, ICE, MINT, NIGHT, LILAC, AMBER, EDGE, COLORS,
+                        bind, color, graphics, reading_face)
 from switcher import resize_edge
 import tray
 import typography
 
-PAPER, FIELD = 0x111B2E, 0x19253C
+PAPER, FIELD = NIGHT, 0x232731
 GUIDE = "Enter 发送   ·   Shift + Enter 换行"
 
 
 class ChatBoxes:
     """Use the same logical coordinates for drawing, child HWNDs and clicks."""
 
-    def __init__(self, width, height, images, scale=1, edit_line=0):
+    def __init__(self, width, height, images, scale=1, edit_line=0, rows=1, side=0):
         self.width, self.height = width, height
-        self.footer = height - 46
-        self.field = self.footer - 68
-        self.toolbar = self.field - 32
+        line = (edit_line / scale) if edit_line else 23
+        self.rows = min(4, max(1, rows))
+        self.footer = height - 16
+        self.field = self.footer - max(48, line + 15) - (self.rows - 1) * line
+        self.toolbar = self.field - 8
         self.thumbnails = self.toolbar - 44
-        # End a long response on whole rows. A fractional Windows scale can
-        # make the natural paragraph height differ by one or two pixels.
-        room = self.toolbar - 54 - (46 if images else 0)
-        line = max(1, round(round(15 * scale) * nativereader.LEADING))
-        visible = max(1, round((room - 12) * scale) // line) * line / scale
-        self.reader = (24, 54 + (room - visible) / 2, width - 48, visible)
-        edit = 2 * edit_line / scale if edit_line else 44
-        self.editor = (24, self.field + (60 - edit) / 2, width - 48, edit)
+        bottom = self.thumbnails - 12 if images else self.toolbar
+        margin = 26 if width >= 440 else 18
+        self.reader = (margin, 107, width - 2 * margin, max(42, bottom - 107))
+        self.editor = (64, self.field + (self.footer - self.field - self.rows * line) / 2,
+                       width - 131 - side, self.rows * line)
         self.step = min(59, (width - 82) // 5)
 
 
@@ -70,6 +72,17 @@ def windows_text(text):
     return text.replace("\0", "").replace("\r\n", "\n").replace("\n", "\r\n")
 
 
+def with_queued_reply(data, body):
+    """Keep the local echo in both layouts without interpreting sent text as Markdown."""
+    text, refs, styles = data
+    label = "你 · 已入队"
+    start = typography.units(text) + 1
+    runs, paragraphs = styles or ([], [])
+    return (text + "\n" + label + "\n" + body, refs,
+            (runs + [(start, start + typography.units(label), "user")],
+             paragraphs + [(start, 14, 0, 0, (), "user")]))
+
+
 def dispose(images):
     for _, preview, _ in images:
         thumbnails.dispose(preview)
@@ -84,11 +97,14 @@ class Conversation:
         self.reader = self.editor = self.font = self.input_proc = None
         self.font_scale = None
         self.edit_line = 0
-        self.editor_scroll = False
+        self.editor_scroll = self.reflowing = self.expanded_context = False
+        self.edit_rows, self.jump, self.side = 1, "", 0
+        self.face = ""
         self.document = self.opening = None
         self.note = self.view = self.pending = self.token = None
         self.busy = self.hint = self.title = self.model = ""
         self.images, self.drafts, self.sending, self.results = [], {}, {}, {}
+        self.bookmarks = {}
         self.content = ""
         self.source_refs, self.source_styles = (), None
         self.previous_window = None
@@ -108,7 +124,8 @@ class Conversation:
     @property
     def boxes(self):
         frame = self.panel.layout
-        return ChatBoxes(frame.width, frame.height, bool(self.images), self.scale, self.edit_line)
+        return ChatBoxes(frame.width, frame.height, bool(self.images), self.scale, self.edit_line,
+                         self.edit_rows, self.side)
 
     def redraw(self):
         self.panel.frame_key = None
@@ -120,7 +137,7 @@ class Conversation:
         for tid in list(self.drafts):
             if not keep(tid):
                 dispose(self.drafts.pop(tid)[1])
-        for mapping in (self.sending, self.results):
+        for mapping in (self.sending, self.results, self.bookmarks):
             for tid in list(mapping):
                 if not keep(tid):
                     mapping.pop(tid)
@@ -155,6 +172,8 @@ class Conversation:
         elif note.demo:
             self._display()
             self.u.SendMessageW(self.editor, 0xCF, 1, 0)
+            self.u.ShowWindow(self.editor, 0)
+            self.u.SetFocus(self.reader)
             self.hint = "这是模拟消息，不会发送。"
         else:
             self.refresh()
@@ -164,6 +183,8 @@ class Conversation:
         if not self.note:
             return
         text = self.body()
+        if save:
+            self.remember()
         if save and not self.note.demo and (text or self.images):
             self.drafts[self.note.tid] = (text, self.images)
         else:
@@ -179,7 +200,9 @@ class Conversation:
         self.reader = self.editor = self.font = self.input_proc = None
         self.font_scale = None
         self.edit_line = 0
-        self.editor_scroll = False
+        self.editor_scroll = self.reflowing = self.expanded_context = False
+        self.edit_rows, self.jump, self.side = 1, "", 0
+        self.face = ""
         self.document = self.opening = None
         self.view = self.note = self.pending = self.token = None
         self.content = self.title = self.model = self.busy = self.hint = ""
@@ -207,19 +230,21 @@ class Conversation:
             for child in (self.reader, self.editor):
                 theme_control(child)
         font = self.font
-        new_font = self.font_scale != self.scale
+        self.face = reading_face(self.panel.view.font)
+        size = self.panel.view.font_size
+        metrics = (self.scale, size, self.face)
+        new_font = self.font_scale != metrics
         if new_font:
-            self.font_scale = self.scale
-            self.font = graphics()[0].CreateFontW(-round(15 * self.scale), 0, 0, 0, 400,
-                                                 0, 0, 0, 1, 0, 0, 5, 0, "Microsoft YaHei UI")
+            self.font_scale = metrics
+            self.font = graphics()[0].CreateFontW(-round(size * self.scale), 0, 0, 0, 400,
+                                                 0, 0, 0, 1, 0, 0, 4, 0, self.face)
             for child in (self.reader, self.editor):
                 u.SendMessageW(child, 0x30, self.font, 1)
             self.edit_line = self.line_height()
         self.resize_reader()
         if new_font and font and self.content:
             self._display()
-        u.MoveWindow(self.editor, *(round(v * self.scale) for v in self.boxes.editor), True)
-        self.update_editor_scroll()
+        self.arrange_editor(force=True)
         if first:
             for child in (self.reader, self.editor):
                 u.ShowWindow(child, 4)
@@ -227,6 +252,7 @@ class Conversation:
             self.document.restore_position(mark)
         if new_font and font:
             self.panel.g.DeleteObject(font)
+        self.update_jump()
 
     def line_height(self):
         g = graphics()[0]
@@ -243,12 +269,74 @@ class Conversation:
             g.SelectObject(dc, old)
             self.u.ReleaseDC(self.editor, dc)
 
-    def update_editor_scroll(self):
-        if self.editor:
-            show = self.u.SendMessageW(self.editor, 0xBA, 0, 0) > 2  # EM_GETLINECOUNT
+    def draw_placeholder(self, hwnd, dc):
+        # Multiline EDIT does not support EM_SETCUEBANNER. This hint never
+        # becomes part of the draft, selection, IME composition or clipboard.
+        if not self.font or not self.note or self.note.demo:
+            return
+        own = not dc
+        dc = dc or self.u.GetDC(hwnd)
+        if not dc:
+            return
+        g, u = graphics()
+        old = g.SelectObject(dc, self.font)
+        bk = g.SetBkMode(dc, 1)
+        ink = g.SetTextColor(dc, color(FAINT))
+        try:
+            rect = W.RECT(round(2 * self.scale), 0, round(self.boxes.editor[2] * self.scale), self.edit_line)
+            u.DrawTextW(dc, self.panel.view.language("回复…"), -1, C.byref(rect), 0x824)
+        finally:
+            g.SetTextColor(dc, ink)
+            g.SetBkMode(dc, bk)
+            g.SelectObject(dc, old)
+            if own:
+                u.ReleaseDC(hwnd, dc)
+
+    def arrange_editor(self, force=False):
+        if not self.editor or self.reflowing:
+            return
+        self.reflowing = True
+        try:
+            # Keep the textarea a single line at rest. Width changes can rewrap
+            # drafts, so obtain the actual row count from EDIT after moving it.
+            if force:
+                self.u.MoveWindow(self.editor, *(round(v * self.scale) for v in self.boxes.editor), True)
+            count = self.u.SendMessageW(self.editor, 0xBA, 0, 0)
+            limit = 4
+            if self.boxes.height < 414:
+                limit = 2 if self.images else 3
+            rows = min(max(1, count), limit)
+            if rows != self.edit_rows:
+                mark = self.document.reading_position()
+                self.edit_rows = rows
+                self.u.MoveWindow(self.editor, *(round(v * self.scale) for v in self.boxes.editor), True)
+                self.move_reader()
+                self.document.restore_position(mark)
+                self.redraw()
+            show = count > limit
             if show != self.editor_scroll:
                 self.editor_scroll = show
                 self.u.ShowScrollBar(self.editor, 1, show)
+        finally:
+            self.reflowing = False
+
+    def update_editor_scroll(self):
+        self.arrange_editor()
+        self.update_jump()
+
+    def update_jump(self):
+        if self.reflowing or not self.document or not self.editor:
+            return
+        pos, limit = self.document.scroll_info()
+        jump = ("end" if pos < limit * .52 else "top") if limit > 1 else ""
+        retry = self.note and not self.note.demo and (self.pending or (not self.view and not self.busy))
+        side = 62 if retry else 60 if jump else 0
+        if (jump, side) != (self.jump, self.side):
+            resize = side != self.side
+            self.jump, self.side = jump, side
+            if resize:
+                self.arrange_editor(force=True)
+            self.redraw()
 
     def field_color(self, dc, child):
         g = graphics()[0]
@@ -259,8 +347,16 @@ class Conversation:
         return g.GetStockObject(18)
 
     def resize_reader(self):
+        mark = self.document.reading_position()
+        self.move_reader()
+        self.arrange_editor(force=True)
+        self.document.restore_position(mark)
+        self.update_jump()
+
+    def move_reader(self):
         box = self.boxes.reader
         self.u.MoveWindow(self.reader, *(round(v * self.scale) for v in box), True)
+        self.document.rewrap()
 
     def set_text(self, text, refs=(), styles=None):
         self.content, self.source_refs, self.source_styles = text, refs, styles
@@ -278,6 +374,26 @@ class Conversation:
         if text in ("正在等待入队结果…", "暂无公开回复，可以在下方输入消息。"):
             text = tr(text)
         self.document.display(windows_text(text), refs, styles)
+        self.update_jump()
+
+    def remember(self):
+        if self.document and self.view and self.note and not self.note.demo and self.content:
+            key = self.note.tid
+            positions = self.bookmarks.setdefault(key, {})
+            positions[self.expanded_context] = (
+                self.view.get("turn"), hash(self.content), self.document.reading_position())
+
+    def show_reply(self, context=False):
+        view = self.view
+        self.expanded_context = context
+        data = None if context else view.get("reading")
+        if not data:
+            data = view["content"], view.get("refs", ()), view.get("styles")
+        self.set_text(*data)
+        mark = self.bookmarks.get(self.note.tid, {}).get(context)
+        if mark and mark[:2] == (view.get("turn"), hash(self.content)):
+            self.document.restore_position(mark[2])
+        self.update_jump()
 
     def relabel(self):
         if self.document and self.content:
@@ -336,6 +452,7 @@ class Conversation:
             return
         if self.pending:
             self.note, self.pending = self.pending, None
+        self.remember()
         self.view = None
         self.busy = "view"
         self.hint = "正在读取最近一轮…"
@@ -347,10 +464,12 @@ class Conversation:
         if not self.note or note.demo or self.note.tid != note.tid:
             return
         self.pending = note
-        if not self.busy and not self.body().strip() and not self.images:
+        if (not self.busy and not self.body().strip() and not self.images
+                and not self.expanded_context and not self.jump):
             self.refresh()
         elif self.busy != "send":
             self.hint = "有新消息，点「查看更新」后继续回复。"
+            self.update_jump()
             self.redraw()
 
     def finish(self, token, note, operation, result, error):
@@ -372,17 +491,18 @@ class Conversation:
                 body = self.body().strip()
                 if self.images:
                     body += (" " if body else "") + self.panel.view.language("[{count} 张图片]", count=len(self.images))
-                label = "你 · 已入队"
-                start = typography.units(self.content) + 1
-                runs, paragraphs = self.source_styles or ([], [])
-                styles = (runs + [(start, start + typography.units(label), "user")],
-                          paragraphs + [(start, 14, 0, 0, (), "user")])
-                self.set_text(self.content + "\n" + label + "\n" + body,
-                              self.source_refs, styles)
+                if self.view:
+                    full = (self.view["content"], self.view.get("refs", ()), self.view.get("styles"))
+                    text, refs, styles = with_queued_reply(full, body)
+                    self.view.update(content=text, refs=refs, styles=styles)
+                    if self.view.get("reading"):
+                        self.view["reading"] = with_queued_reply(self.view["reading"], body)
+                    self.show_reply(self.expanded_context)
                 self.u.SetWindowTextW(self.editor, "")
                 self.update_editor_scroll()
                 dispose(self.images)
                 self.resize_reader()
+                self.document.send(0x115, 7)
             elif error or "对话已更新" in hint:
                 self.view = None
             if token != self.token:
@@ -398,17 +518,17 @@ class Conversation:
                 self.redraw()
             return
         elif operation == "view":
-            self.busy = ""
             if error:
                 self.hint = error
             else:
                 self.title = result["title"]
                 self.model = result.get("model") or self.model
-                self.set_text(result["content"], result.get("refs", ()), result.get("styles"))
                 self.view = result
+                self.show_reply()
                 self.hint = self.results.pop(note.tid, GUIDE)
                 if result.get("refs") and not self.document.rich:
                     self.hint = "链接显示不可用，请从看板打开。"
+            self.busy = ""
         elif operation == "native":
             self.busy = ""
             if not error:
@@ -417,6 +537,7 @@ class Conversation:
             self.hint = error
         if self.pending and not self.busy:
             self.incoming(self.pending)
+        self.update_jump()
         self.redraw()
 
     def add_pictures(self, blobs):
@@ -435,7 +556,6 @@ class Conversation:
             raise
         self.images.extend(batch)
         self.resize_reader()
-        self.u.SendMessageW(self.reader, 0x115, 7, 0)
         if not self.pending:
             self.hint = GUIDE
         self.redraw()
@@ -477,24 +597,34 @@ class Conversation:
     def actions(self):
         box = self.boxes
         w = box.width
-        yield "back", "‹", (7, 7, 30, 35), "icon"
-        yield "collapse", "×", (w - 42, 7, 30, 35), "icon"
+        tr = self.panel.view.language
+        yield "back", "back", (13, 10, 34, 34), "icon"
+        yield "collapse", "collapse", (w - 47, 10, 34, 34), "icon"
+        yield "grow", "restore" if self.panel.enlarged else "expand", (w - 83, 10, 34, 34), "icon"
         if not self.note or self.note.demo:
             return
-        yield "native", "原会话 ↗", (11, box.toolbar + 2, 76, 28), "link"
+        yield "native", tr("原会话 ↗"), (w - 159, 10, 74, 34), "link"
+        if self.view and not self.pending and not self.busy and self.hint == GUIDE:
+            yield "refresh", tr("刷新"), (18, 68, 98, 32), "status"
+        if self.can_toggle():
+            width = 172 if tr.locale == "en" else 114
+            label = tr("只看回复") if self.expanded_context else tr("提问与进度")
+            yield "context", label, (w - width - 22, 68, width, 32), "disclosure"
         others = sum(it.completed for it in self.panel.view.items if it.tid != self.note.tid)
-        if others:
-            yield "others", self.panel.view.language("其他对话待看 {count} 项 ›", count=others), (90, box.toolbar + 2, w - 180, 28), "link"
-        if self.view and not self.pending:
-            yield "refresh", "刷新", (w - 79, box.toolbar + 2, 66, 28), "link"
+        if others and w >= 400 and self.hint == GUIDE:
+            yield "others", tr("其他 {n}", n=others), (126, 68, 82, 32), "link"
         for i in range(len(self.images)):
-            yield "omit" + str(i), "×", (52 + box.step * i, box.thumbnails - 5, 17, 17), "remove"
-        yield "image", "＋ 图片", (14, box.footer, 74, 32), "subtle"
-        send_box = (w - 105, box.footer, 85, 32)
+            yield "omit" + str(i), "collapse", (52 + box.step * i, box.thumbnails - 5, 17, 17), "remove"
+        y = box.footer - 40
+        yield "image", "image", (25, y, 34, 32), "icon"
         if self.pending or (not self.view and not self.busy):
-            yield "refresh", "查看更新" if self.pending else "重新读取", send_box, "solid"
+            label = tr("查看更新") if self.pending else tr("重新读取")
+            yield "refresh", label, (w - 117, y, 90, 32), "solid"
         else:
-            yield "send", "发送中…" if self.busy == "send" else "发送", send_box, "solid"
+            if self.jump:
+                label = tr("开头") if self.jump == "top" else tr("末尾")
+                yield "jump", label, (w - 119, y, 55, 32), "jump"
+            yield "send", "send", (w - 58, y, 32, 32), "send"
 
     def hit(self, x, y):
         box = self.boxes
@@ -506,16 +636,32 @@ class Conversation:
                 return key
         return "drag" if 0 <= x < box.width and 0 <= y < 51 else ""
 
+    def can_toggle(self):
+        if not self.view or not self.view.get("context") or self.busy == "send":
+            return False
+        return not self.pending or self.boxes.width >= 500
+
     def click(self, key):
+        if key == "grow":
+            self.panel.toggle_reading()
+            return
         if key == "others":
             self.panel.enter("list")
             return
         if not self.note or self.busy or self.note.demo:
             return
-        if key == "native":
+        if key == "context" and self.view and self.view.get("context"):
+            self.remember()
+            self.show_reply(not self.expanded_context)
+            self.redraw()
+        elif key == "jump" and self.jump:
+            self.document.send(0x115, 6 if self.jump == "top" else 7)
+        elif key == "native":
             self.busy = "native"
             self.work("native")
         elif key == "refresh":
+            if not self.pending and self.view:
+                self.note = replace(self.note, kind="最近一轮", text="", turn_id="")
             self.refresh()
         elif key == "image":
             self.choose_pictures()
@@ -529,56 +675,94 @@ class Conversation:
         elif key == "send":
             self.send()
 
+    def status(self, c, hover, box):
+        tr = self.panel.view.language
+        if self.document and self.document.preview:
+            c.text(self.document.preview, 26, 68, box.width - 52, 32, 12, AQUA)
+            return
+        context = self.can_toggle()
+        width = box.width - 48 - ((182 if tr.locale == "en" else 124) if context else 0)
+        if self.hint and self.hint != GUIDE:
+            success = self.hint.startswith(("已入队", "已请求", "已在文件夹"))
+            text = tr(self.hint)
+            wrap = c.measure(text, 12) > width
+            c.text(text, 26, 66 if wrap else 68, width, 36 if wrap else 32,
+                   11 if wrap else 12, MINT if success else FAINT if self.busy else AMBER, wrap=wrap)
+            return
+        state = (self.view or {}).get("status")
+        if self.note.kind in (notices.PROGRESS, notices.LINK, notices.STAGE):
+            text, ink = self.note.kind, AQUA
+        elif self.note.kind in notices.COMPLETIONS or state == "completed":
+            text, ink = "已完成", MINT
+        else:
+            text, _, ink = COLORS.get(state, COLORS["unknown"])
+        if hover == "refresh":
+            c.glyph("refresh", 26, 68, 18, 32, 13, AQUA)
+            c.text(tr("刷新"), 50, 68, 88, 32, 13, AQUA)
+        else:
+            if text == "已完成":
+                c.glyph("done", 26, 68, 18, 32, 14, ink)
+            else:
+                c.dot(31, 81, 6, 6, ink)
+            c.text(tr(text), 50, 68, min(103, width - 26), 32, 13, ink, True)
+
     def draw(self, c, hover):
         if not self.note:
             return
         box = self.boxes
         w, h = box.width, box.height
         tr = self.panel.view.language
+        title = tr(self.title) if self.note.demo else self.title
         model = self.model.replace("gpt-", "GPT-").replace("-astra", " Astra")
-        c.text(tr(self.title) if self.note.demo else self.title, 44, 4, w - 96, 24, 15, ICE, True)
-        c.text(tr(model) if self.note.demo else model or tr("模型未记录"), 44, 27, w - 96, 19, 11, FAINT)
-        c.box(12, 54, w - 24, box.toolbar - 54, PAPER, 10)
+        model = tr(model) if self.note.demo else model or tr("模型未记录")
+        available = w - 216
+        reserve = min(135, c.measure(model, 12) + 29) if available >= 218 else 0
+        tw = min(available - reserve, c.measure(title, 15, True) + 1)
+        c.text(title, 50, 0, tw, 54, 15, ICE, True)
+        if available - tw >= 92:
+            c.box(62 + tw, 21, 1, 13, 0x3B414C)
+            c.text(model, 75 + tw, 0, available - tw - 25, 54, 12, FAINT)
+        self.status(c, hover, box)
+        if self.note.demo:
+            for key, icon, (x, y, width, height), _ in self.actions():
+                c.glyph(icon, x, y, width, height, 13, ICE if hover == key else FAINT)
+            c.text(tr("点右上角 × 收回悬浮球"), 16, box.field, w - 32, 48, 12, AQUA, False, 1)
+            return
         for i, (url, preview, _) in enumerate(self.images):
             x, y = 18 + box.step * i, box.thumbnails
             c.box(x, y, 46, 36, FIELD, 6)
             if not thumbnails.paint(c, preview, x + 2, y + 2, 42, 32):
                 c.text(url[11:url.index(";")].upper(), x, y, 46, 36, 10, ICE, True, 1)
-        c.box(12, box.field, w - 24, 60, 0x415884, 9)
-        c.box(13, box.field + 1, w - 26, 58, FIELD, 8)
-        preview = self.document.preview if self.document else ""
-        flag = self.hint.startswith(("已入队", "已请求", "已在文件夹"))
-        fg = MINT if flag else FAINT if self.hint == GUIDE or self.busy else 0xFFD19E
-        if preview:
-            c.text(preview, 16, box.toolbar, w - 32, 32, 12, AQUA)
-        if self.note.demo:
-            c.text(tr("点右上角 × 收回悬浮球"), 16, box.footer, w - 32, 32, 12, AQUA, False, 1)
-        else:
-            hint = self.hint
-            if self.hint == GUIDE:
-                hint = "Enter 发送" if w < 388 else GUIDE
-                if self.images:
-                    hint = tr("已选 {count} / 6 张图片", count=len(self.images))
-            hint = tr(hint)
-            wrap = len(hint) * 5.7 > w - 205 and self.hint != GUIDE
-            c.text(hint, 92, box.footer + int(wrap), w - 201, 32, 11, fg, False, 1, wrap=wrap)
-        grip = AQUA if hover == "size:se" else 0x667EA6
-        for i, j in ((0, 0), (1, 0), (0, 1), (2, 0), (1, 1), (0, 2)):
-            c.dot(w - 9 - 3 * i, h - 9 - 3 * j, 1.5, 1.5, grip)
+        field_height = box.footer - box.field
+        c.box(17, box.field, w - 34, field_height, 0x3A404E, 15)
+        c.box(18, box.field + 1, w - 36, field_height - 2, FIELD, 14)
+        if hover == "size:se":
+            for i, j in ((0, 0), (1, 0), (0, 1)):
+                c.dot(w - 9 - 3 * i, h - 9 - 3 * j, 1.5, 1.5, AQUA)
+        preview = self.document and self.document.preview
         for key, label, (x, y, width, height), kind in self.actions():
-            if preview and kind == "link":
+            if kind == "status" or (preview and y == 68):
                 continue
             hot = hover == key
-            fg = ICE if kind == "icon" else AQUA
-            if key == "others":
-                fg = LILAC
-            if kind == "solid":
-                c.box(x, y, width, height, 0x415878 if self.busy else 0xBCEDFF if hot else AQUA, 8)
-                fg = NIGHT
+            fg = ICE if hot else 0xADB7C9
+            if kind in ("solid", "send"):
+                c.box(x, y, width, height, 0x4B586C if self.busy else 0xB5D4FF if hot else 0x99BAF1, 11)
+                fg = 0x1A2C45
             elif kind == "remove":
                 c.dot(x, y, width, height, 0x9C3655 if hot else 0x35415E)
                 fg = ICE
-            elif hot or kind == "subtle":
-                c.box(x, y, width, height, 0x273858 if hot else FIELD, 8)
-            c.text(tr(label), x, y - int(kind == "icon"), width, height,
-                   19 if kind == "icon" else 12, fg, kind == "solid", 1)
+            elif hot:
+                c.box(x, y, width, height, 0x502636 if key == "collapse" else 0x2D3543, 9)
+            if kind in ("icon", "send", "remove"):
+                size = 9 if kind == "remove" else 16 if key in ("image", "send") else 13
+                c.glyph(label, x, y, width, height, size, fg)
+            elif kind == "disclosure":
+                icon = "up" if self.expanded_context else "down"
+                c.glyph("history", x + 4, y, 18, height, 13, fg)
+                c.text(label, x + 23, y, width - 45, height, 13, fg, False, 1)
+                c.glyph(icon, x + width - 19, y, 17, height, 10, fg)
+            elif kind == "jump":
+                c.glyph("up" if self.jump == "top" else "down", x, y, 18, height, 11, AQUA)
+                c.text(label, x + 18, y, width - 18, height, 12, AQUA, False, 1)
+            else:
+                c.text(label, x, y, width, height, 13, LILAC if key == "others" else fg, kind == "solid", 1)

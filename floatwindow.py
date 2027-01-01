@@ -10,13 +10,14 @@ from ctypes import wintypes as W
 
 import activity
 import notices
+import nativeinput
 import nativereader
 import popups
 import tray
-from floatpaint import Canvas, draw, badge, badge_width, graphics
+from floatpaint import Canvas, draw, badge, badge_width, graphics, installed_faces, reading_face
 from winpaint import Artwork, bind
 from switcher import (OPTIONS, WIDTH, HEADER, ROW, FOOTER, PAGES, CHAT_MIN, ChatResize, Layout,
-                      View, place, anchored, anchor, fit_chat)
+                      View, place, anchored, anchor, fit_chat, MIN_FONT, MAX_FONT)
 
 _WARNING_TIMER, _SPARK_TIMER, _ALERT_TIMER, _GLOW_TIMER = 1, 2, 3, 4
 SPARK_SECONDS = .42
@@ -74,7 +75,7 @@ def outline_region(g, size, scale, tiny, badge_size):
     """Create the exact visible and clickable area. The caller owns the region."""
     w, h = size
     if not tiny:
-        r = round(28 * scale)
+        r = round(36 * scale)
         return g.CreateRoundRectRgn(0, 0, w + 1, h + 1, r, r)
     region = g.CreateEllipticRgn(0, 0, w, h)
     if badge_size and region:
@@ -118,6 +119,7 @@ class Panel:
         self.saving = set()
         self.pending_pin = ()
         self.chat_size, self.chat_xy = (), ()
+        self.enlarged = False
         self.resize = None
 
     def attach(self, user, module, name, path, open_ui):
@@ -198,6 +200,7 @@ class Panel:
         self.stop_flash()
         self.hover = self.pressed = self.notice = ""
         self.resize, self.chat_xy = None, ()
+        self.enlarged = False
         self.dragged = False
         self.mode = mode
         self.frame_key = None
@@ -600,6 +603,13 @@ class Panel:
             else:
                 self.g.DeleteObject(region)
 
+    def toggle_reading(self):
+        """Enlarge this visit only. Dragging a border still sets a remembered size."""
+        if self.mode == "chat" and not self.resize:
+            self.enlarged = not self.enlarged
+            self.chat_xy = ()
+            self._bounds(self.pin, self.page)
+
     def _bounds(self, position, page, snap=0, moving=False, stretching=False):
         if self.sizing or not self.hwnd:
             return
@@ -616,7 +626,10 @@ class Panel:
             self.work, self.scale = work, scale
             self.available = int((work[3] - work[1]) / scale)
             chat = self.mode == "chat"
-            desired = fit_chat(self.chat_size, work, scale) if chat else ()
+            requested = self.chat_size
+            if chat and self.enlarged:
+                requested = tuple(max(x, y) for x, y in zip(requested or PAGES["chat"], (768, 860)))
+            desired = fit_chat(requested, work, scale) if chat else ()
             question = bool(self.alert and self.alert[0].kind == activity.QUESTION
                             and self.alert[1]["preview"] and self.alert[0].text)
             self.layout = Layout(self.view, page, self.available, self.mode, desired, self.upcoming(),
@@ -688,6 +701,8 @@ class Panel:
             self.u.SetWindowTextW(self.hwnd, value.language("Codex SessionHub · 悬浮球"))
             if self.mode == "chat":
                 self.chat.relabel()
+        if self.mode == "chat" and (value.font, value.font_size) != (old.font, old.font_size):
+            self.chat.controls()
         if self.dragged:
             return
         if not changed and value.position != old.position:
@@ -845,6 +860,15 @@ class Panel:
                 self.saving.add("language")
                 self._submit("language", mode=mode)
                 self.redraw()
+        elif self.mode == "settings" and target == "font":
+            faces = installed_faces()
+            if self.view.owner and len(faces) > 1:
+                current = faces.index(reading_face(self.view.font))
+                self._submit(font=faces[(current + 1) % len(faces)])
+        elif self.mode == "settings" and target in ("smaller", "bigger"):
+            size = self.view.font_size + (1 if target == "bigger" else -1)
+            if self.view.owner and MIN_FONT <= size <= MAX_FONT:
+                self._submit(fontSize=size)
         elif self.mode == "settings" and target == "clearCount":
             if self.view.owner and (self.view.total or self.view.completed):
                 self._submit("clearCount")
@@ -892,6 +916,7 @@ class Panel:
         if logical == (self.layout.width, self.layout.height):
             return
         self.dragged = True
+        self.enlarged = False
         self.chat_size = logical
         self._bounds(origin, self.layout.page, stretching=True)
 
@@ -1021,6 +1046,13 @@ class Panel:
                 self.redraw()
         elif msg == _WHEEL and self.mode == "list":
             self.flip(-1 if C.c_short(w >> 16).value > 0 else 1)
+        elif msg == _WHEEL and self.mode == "chat" and self.chat.document:
+            self.chat.document.send(msg, w, l)
+        elif msg == nativeinput.ESCAPE and self.mode == "chat":
+            if self.enlarged:
+                self.toggle_reading()
+            else:
+                self.enter("orb")
         elif msg == _WM_CLOSE:
             self.enter("orb")
         elif msg == _TIMER and w == _ALERT_TIMER:

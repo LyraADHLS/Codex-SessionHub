@@ -21,6 +21,26 @@ def fragment(text, start, end):
 
 
 class TypographyTests(unittest.TestCase):
+    def test_standalone_link_paragraph_preserves_signed_caption_offsets_with_emoji(self):
+        marks = []
+        body, refs, _ = references.orb_text(
+            [("Codex\n## 结果\n\n[图🚀](./graph.png)　[结果](https://example.org/)", False)],
+            "D:/sample", sections=marks)
+        text, refs, (runs, _) = layout.orb(body, refs, marks, standalone=True)
+        self.assertTrue(text.startswith("结果\n"))
+        self.assertEqual([fragment(text, ref["start"], ref["end"]) for ref in refs], ["图🚀", "结果"])
+        self.assertEqual([r["kind"] for r in refs], ["file", "web"])
+        self.assertFalse(any(k == "assistant" for _, _, k in runs))
+
+    def test_cjk_balance_honors_utf16_and_never_modifies_a_prompt(self):
+        paragraph = "第一次打开时，用户能直接看到「新建项目」。之前用过的人也可以从最近项目里接着做。"
+        self.assertEqual(layout.clause_breaks("🚀\r\n" + paragraph), {3: (40, 21)})
+        self.assertFalse(layout.clause_breaks("a long sentence with latin words, wrapped by Windows."))
+        self.assertIsNone(layout.focus_index([("你\nAnswer", False)], "Answer"))
+        parts = [("Codex\nEarlier", False), ("进度\nAnswer in progress", False)]
+        self.assertEqual(layout.focus_index(parts, "Answer in…"), 1)
+        self.assertIsNone(layout.focus_index(parts, "in progress"))
+
     def test_only_real_speakers_are_styled_and_user_content_is_literal(self):
         prompt = "你\n请保留 **原样**\n\nCodex\n## 这不是标题\n\n\n- 你好"
         text, _, (runs, _) = render(prompt, "进度\n正在检查。", "Codex\n## 结果\n**完成**，没有问题。")

@@ -5,10 +5,13 @@ import time
 import activity
 import localization
 
-DEFAULTS = dict(enabled=True, compact=True, position=None, chatSize=None)
-WIDTH, HEADER, ROW, FOOTER = 248, 48, 44, 36
+FACES = ("Noto Sans SC", "MiSans", "Microsoft YaHei UI")
+MIN_FONT, MAX_FONT = 14, 20
+DEFAULTS = dict(enabled=True, compact=True, position=None, chatSize=None, font=FACES[0], fontSize=16)
+WIDTH, HEADER, ROW, FOOTER = 316, 50, 43, 44
+SETTINGS_WIDTH = 248
 COMPACT = (44, 44)
-MAX_ROWS = 5
+MAX_ROWS = 6
 NEXT_HEIGHT = 31
 OPTIONS = (("enabled", "任务提醒"), ("progress", "实时进度提醒"),
            ("preview", "显示消息摘要"), ("sound", "播放提示音"),
@@ -18,12 +21,13 @@ OPTIONS_TOP, OPTION_HEIGHT = 53, 36
 EXTRAS_TOP, EXTRAS_GAP = OPTIONS_TOP + (len(OPTIONS) - 2) * OPTION_HEIGHT, 23
 LANGUAGE_TOP = OPTIONS_TOP + len(OPTIONS) * OPTION_HEIGHT + EXTRAS_GAP
 LANGUAGE_BUTTONS = (("auto", 14, 65), ("zh-CN", 81, 84), ("en", 167, 67))
-OPTIONS_END = LANGUAGE_TOP + 48
+TYPE_TOP = LANGUAGE_TOP + 48
+OPTIONS_END = TYPE_TOP + 72
 QUIET_LABELS = {"auto": "全屏时", "always": "始终", "never": "关闭"}
 CHAT_MIN = (356, 360)
 CHAT_DEFAULT = (540, 588)
-PAGES = {"orb": COMPACT, "alert": (268, 70), "chat": CHAT_DEFAULT,
-         "settings": (WIDTH, OPTIONS_END + 103), "exit": (WIDTH, 174)}
+PAGES = {"orb": COMPACT, "alert": (284, 70), "chat": CHAT_DEFAULT,
+         "settings": (SETTINGS_WIDTH, OPTIONS_END + 103), "exit": (SETTINGS_WIDTH, 174)}
 
 
 def preferences(values):
@@ -32,6 +36,11 @@ def preferences(values):
     result = DEFAULTS.copy()
     if type(values.get("compact")) is bool:
         result["compact"] = values["compact"]
+    if values.get("font") in FACES:
+        result["font"] = values["font"]
+    point = values.get("fontSize")
+    if type(point) is int and MIN_FONT <= point <= MAX_FONT:
+        result["fontSize"] = point
     pos = values.get("position")
     if (isinstance(pos, (list, tuple)) and len(pos) == 2
             and all(type(x) is int and abs(x) < 1000000 for x in pos)):
@@ -91,6 +100,8 @@ class View:
     total: int = 0
     waiting: bool = False
     language: localization.Language = localization.DEFAULT
+    font: str = FACES[0]
+    font_size: int = 16
 
     @property
     def completed(self):
@@ -110,6 +121,7 @@ def project(identity, profile, catalog, rows, problem="", language=localization.
     owner = identity["id"]
     prefs = profile["floating"]
     chat_size = tuple(prefs.get("chatSize") or ())
+    reading = dict(font=prefs.get("font", FACES[0]), font_size=prefs.get("fontSize", 16))
     cfg = profile.get("notifications", {})
     options = (cfg.get("enabled", True), cfg.get("mode", "B") == "A",
                cfg.get("preview", False), profile.get("sound", True),
@@ -125,7 +137,7 @@ def project(identity, profile, catalog, rows, problem="", language=localization.
                       for row in rows.values())
         return View(owner, True, True, tuple(prefs["position"] or ()),
                     problem=bool(problem), counts=(completed, running), options=options,
-                    chat_size=chat_size, total=total, waiting=waiting, language=language)
+                    chat_size=chat_size, total=total, waiting=waiting, language=language, **reading)
     # Dashboard order is stable while replies stream in. Untracked chats stay
     # reachable without adding them to the dashboard or inspecting their logs.
     order = [tid for tid in profile["ids"] if tid in catalog]
@@ -151,7 +163,8 @@ def project(identity, profile, catalog, rows, problem="", language=localization.
         items.append(Item(tid, name, model, combo, status, int(row.get("signals", row.get("completed", 0))),
                           row.get("context", ""), row.get("activity", ""), state_start(row)))
     return View(owner, True, prefs["compact"], tuple(prefs["position"] or ()),
-                tuple(items), bool(problem), options=options, chat_size=chat_size, total=total, waiting=waiting, language=language)
+                tuple(items), bool(problem), options=options, chat_size=chat_size, total=total,
+                waiting=waiting, language=language, **reading)
 
 
 def fit_chat(size, work, scale):
@@ -278,19 +291,19 @@ class Layout:
         if self.mode == "alert":
             if self.upcoming and y >= self.card_height:
                 return "nextAlert"
-            if x >= self.width - 37 and y < 41:
+            if x >= self.width - 35 and y < 38:
                 return "collapse"
             return "read"
         if self.mode in ("settings", "exit"):
             if y < HEADER:
-                if x >= WIDTH - 40:
+                if x >= self.width - 40:
                     return "collapse"
                 return "back" if x < 42 else "drag"
             if self.mode == "exit":
                 if 122 <= y < 158:
                     if 14 <= x < 114:
                         return "back"
-                    if 126 <= x < WIDTH - 14:
+                    if 126 <= x < self.width - 14:
                         return "quit"
                 return ""
             if LANGUAGE_TOP + 7 <= y < LANGUAGE_TOP + 40:
@@ -306,10 +319,18 @@ class Layout:
                 if index and self.view.options and not self.view.options[0]:
                     return ""
                 return OPTIONS[index][0]
-            if (179 <= x < WIDTH - 10 and OPTIONS_END + 5 <= y < OPTIONS_END + 39 and self.view.owner
+            if TYPE_TOP <= y < OPTIONS_END and self.view.owner:
+                if y < TYPE_TOP + 36:
+                    return "font"
+                if 123 <= x < 159:
+                    return "smaller"
+                if 198 <= x < 234:
+                    return "bigger"
+                return ""
+            if (179 <= x < self.width - 10 and OPTIONS_END + 5 <= y < OPTIONS_END + 39 and self.view.owner
                     and (self.view.total or self.view.completed)):
                 return "clearCount"
-            return "exit" if 14 <= x < WIDTH - 14 and OPTIONS_END + 53 <= y < OPTIONS_END + 89 else ""
+            return "exit" if 14 <= x < self.width - 14 and OPTIONS_END + 53 <= y < OPTIONS_END + 89 else ""
         if self.mode == "chat":
             return ""  # The reply controls share their own paint and hit geometry.
         if y < HEADER:
@@ -331,7 +352,6 @@ class Layout:
         if i >= len(self.items):
             return ""
         item = self.items[i]
-        if (item.activity in activity.REQUESTS and WIDTH - 87 <= x < WIDTH - 6
-                and (y - HEADER) % ROW < 25):
+        if item.activity in activity.REQUESTS and WIDTH - 112 <= x < WIDTH - 6:
             return "request:" + item.tid
         return item.tid

@@ -154,12 +154,12 @@ class Engine:
             proposed = dict(previous, **changes)
             require(proposed.keys() == switcher.DEFAULTS.keys()
                     and all(type(proposed[k]) is bool for k in ("enabled", "compact"))
+                    and type(proposed["fontSize"]) is int and isinstance(proposed["font"], str)
                     and proposed == switcher.preferences(proposed), "悬浮窗设置无效。")
             if proposed == previous:
                 return
             self.profile["floating"] = switcher.preferences(proposed)
-            if (previous["position"] == proposed["position"]
-                    and previous["chatSize"] == proposed["chatSize"]):
+            if all(previous[key] == proposed[key] for key in ("position", "chatSize", "font", "fontSize")):
                 self.publish_floating()
                 return
             try:
@@ -526,25 +526,43 @@ class Engine:
                 has_reply = current.get("reply_kind") == "assistant"
         previous_result = (note.kind in notices.COMPLETIONS and note.turn_id
                            and note.turn_id != current.get("turn_id"))
-        if note.text and (previous_result or not any(note.text in part for part, _ in parts)):
+        target = typography.focus_index(parts, note.text) if note.text and not previous_result else None
+        if note.text and target is None:
             parts.insert(0, ("提醒 · " + note.kind + "\n" + note.text, note.text.endswith("…")))
+            target = 0
         if not parts:
             parts.append(("暂无公开回复，可以在下方输入消息。", False))
         sections = []
         text, refs, clipped = references.orb_text(parts, current.get("cwd", ""), sections=sections,
                                                   translate=self.language)
         text, refs, styles = typography.orb(text, refs, sections)
+        # Only the selected public reply goes in the initial viewport. Re-parse
+        # its ranges so an identical link in the question cannot be activated.
+        focus = target if target is not None else len(parts) - 1
+        selected = parts[focus]
+        reading = None
+        if selected[0].startswith(("Codex\n", "进度\n", "提醒 · ")):
+            marks = []
+            body, links, _ = references.orb_text([selected], current.get("cwd", ""),
+                                                  sections=marks, translate=self.language)
+            reading = typography.orb(body, links, marks, standalone=True)
         with self.lock:
             permitted()
             self.links.authorize(refs, current, owner, native=True)
+            if reading:
+                self.links.authorize(reading[1], current, owner, native=True)
             view = dict(content=text, refs=refs, styles=styles, title=current["title"],
+                        reading=reading, context=bool(reading and len(parts) > 1),
+                        status=current.get("status", "unknown"), turn=note.turn_id or current.get("turn_id"),
                         model=current.get("model", ""), expected=context_key(current), rev=self.revision)
             # Fetching is not reading. Give the native reader one specific, already
             # signalled turn to acknowledge only after the content reaches the screen.
             turn = current.get("turn_id")
             if previous_result:
-                turn = note.turn_id if note.text and not clipped else None
+                turn = note.turn_id if note.text and reading and not clipped else None
             elif (current.get("status") != "completed" or not snapshot
+                  or (note.kind not in notices.COMPLETIONS and
+                      (focus != len(parts) - 1 or not selected[0].startswith("Codex\n")))
                   or (snapshot.get("turn_id") and snapshot["turn_id"] != turn)
                   or not (has_reply or (note.kind in notices.COMPLETIONS and note.text and not clipped))):
                 turn = None

@@ -125,6 +125,38 @@ class ReaderTests(unittest.TestCase):
         self.assertFalse(fmt.effects & (nativereader._LINK | nativereader._BOLD))
         self.assertEqual(fmt.height, doc.em)
 
+    def test_reading_starts_at_top_and_end_reaches_the_real_bottom_without_a_second_click(self):
+        self.display("Short")
+        doc = self.reader
+        self.assertEqual(doc.reading_position(), 0)
+        doc.display("Line with enough words to reflow. " * 1100, [])
+        self.assertEqual(doc.reading_position(), 0)
+        doc.send(0x115, 3)
+        mark = doc.reading_position()
+        self.assertGreater(mark, 0)
+        doc.send(0x115, 7)
+        self.assertIsNone(doc.reading_position())
+        doc.restore_position(mark)
+        self.assertEqual(doc.reading_position(), mark)
+        doc.restore_position(0)
+        self.assertEqual(doc.send(0xCE), 0)
+
+    def test_standalone_resource_row_points_to_the_correct_destinations(self):
+        self.display("Start")
+        marks = []
+        text, refs, _ = references.orb_text(
+            [("Codex\n## Done\n\n[Report](D:/report.pdf) [Web](https://example.org/)", False)],
+            "D:/sample", sections=marks)
+        text, refs, styles = typography.orb(text, refs, marks, standalone=True)
+        doc = self.reader
+        doc.display(popups.windows_text(text), refs, styles)
+        for ref in refs:
+            point = self.at(ref)
+            doc.send(0x201, 1, point)
+            doc.send(0x202, 0, point)
+            self.card.open_ref.assert_called_once_with(ref)
+            self.card.open_ref.reset_mock()
+
     def test_rich_control_unavailable_still_allows_plain_reading(self):
         with patch.object(nativereader, "library", side_effect=OSError):
             self.display("查看[文件](D:/sample.pdf)。")

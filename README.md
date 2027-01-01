@@ -1,8 +1,8 @@
 # Codex SessionHub
 
-**尚在开发中 · Under active development**　|　Windows x64　|　1.24.0 Preview 1　|　[MIT License](LICENSE)
+**尚在开发中 · Under active development**　|　Windows x64　|　1.25.0 Preview 1　|　[MIT License](LICENSE)
 
-[简体中文](#简体中文) · [English](#english) · [预览版下载 / Releases](https://github.com/LyraADHLS/Codex-SessionHub/releases) · [更新说明 / Release notes](docs/releases/v1.24.0-preview.1.md)
+[简体中文](#简体中文) · [English](#english) · [预览版下载 / Releases](https://github.com/LyraADHLS/Codex-SessionHub/releases) · [更新说明 / Release notes](docs/releases/v1.25.0-preview.1.md)
 
 **一个悬浮球，跟进多个 Codex 会话。** 一眼看清哪些任务已完成、哪些对话有新提问，方便时再回复。
 
@@ -22,14 +22,16 @@ The interface supports English and Simplified Chinese. Right-click the orb to sw
 
 ## 简体中文
 
-全屏打游戏时，悬浮球默认只亮灯。回到桌面，如果还有待回应的请求或没看过的完成结果，你会看到[一张汇总卡](docs/recap-zh.png)。点「查看列表」就能找到对应的会话。
+全屏打游戏时，悬浮球默认只亮灯。回到桌面，如果还有待回应的请求或没看过的完成结果，你会看到[一张汇总卡](docs/recap-zh.png)。点汇总卡就能找到对应的会话。
 
 ### 快速开始
 
 1. 在 Windows 上安装 Microsoft Store 版 Codex，用 ChatGPT 账号登录并创建一个本机会话。仅安装 Codex CLI 无法运行本工具。
 2. 在 [Releases](https://github.com/LyraADHLS/Codex-SessionHub/releases) 找到标记为 **Pre-release** 的 Windows x64 ZIP，解压后运行 `CodexSessionHub.exe`。预览版未签名。若尚无安装包，可[从源码运行](#从源码运行)。
 3. 点悬浮球 → **打开看板** → **管理对话**，勾选要跟进的会话，最多 30 个。关掉看板后，悬浮球会继续工作。
-4. 点对话名称看最近一轮。按 `Ctrl + V` 粘贴截图，`Enter` 发送，`Shift + Enter` 换行。点蓝色链接可打开网页或本地文件。只打开你信任的链接。
+4. 点对话名称先看最新一条回复，点 **提问与进度** 展开最近一轮。按 `Ctrl + V` 粘贴截图，`Enter` 发送，`Shift + Enter` 换行。点蓝色链接可打开网页或本地文件。只打开你信任的链接。
+
+**读长回复**　点右上角的斜向双箭头放大，按 Esc 恢复。右键悬浮球可换字体、调整字号（14–20）。长文可一键跳到开头或末尾。在本次运行中收起再打开同一条回复，会回到上次读到的段落。
 
 点 **×** 会收回悬浮球。右键悬浮球 → **完全退出** → **确认退出** 才会结束程序。退出会清空草稿和本次计数，保留设置及 Codex 对话。
 
@@ -92,14 +94,16 @@ Codex SessionHub 采用 [MIT 许可证](LICENSE)。Windows 压缩包内的 `LICE
 
 ## English
 
-By default, the orb glows silently in full screen. Back on the desktop, you get [one recap](docs/recap-en.png) if a request still needs a response or a finished task is still unseen. Click **View sessions** to find the relevant conversations.
+By default, the orb glows silently in full screen. Back on the desktop, you get [one recap](docs/recap-en.png) if a request still needs a response or a finished task is still unseen. Click the recap to find the relevant sessions.
 
 ### Quick start
 
 1. Install the Microsoft Store version of Codex on Windows. Sign in with a ChatGPT account and start a local session. SessionHub needs the desktop app package. The Codex CLI alone is insufficient.
 2. On [Releases](https://github.com/LyraADHLS/Codex-SessionHub/releases), look for a Windows x64 ZIP marked **Pre-release**. Extract it and run `CodexSessionHub.exe`. This preview is unsigned. If the package is unavailable, [run from source](#run-from-source).
 3. Click the orb → **Dashboard** → **Manage sessions**. Select up to 30 sessions. Closing the dashboard leaves the orb running.
-4. Click a session name to read the latest turn. Paste a screenshot with `Ctrl + V`, send with `Enter`, or add a line break with `Shift + Enter`. Blue links open web pages or local files. Only open links you trust.
+4. Click a session for the latest reply. Select **Prompt & progress** to expand the turn. Paste a screenshot with `Ctrl + V`, send with `Enter`, or add a line break with `Shift + Enter`. Blue links open web pages or local files. Only open links you trust.
+
+**Reading longer replies**　Use the diagonal arrows to enlarge the panel and press Esc to restore it. Right-click the orb to change the font or text size (14–20). Jump to the top or end of a long reply. Reopening the same reply during this run restores your reading position.
 
 **×** folds the panel back into the orb. To quit, right-click the orb → **Quit SessionHub** → **Quit**. Quitting clears unsent drafts and counters for this run. Your preferences and Codex conversations stay on disk.
 

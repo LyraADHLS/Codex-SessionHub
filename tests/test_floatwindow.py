@@ -75,7 +75,7 @@ class OrbTests(unittest.TestCase):
     def test_chat_size_prioritizes_full_lines_and_allows_picture_replies(self):
         box = popups.ChatBoxes(*sw.CHAT_DEFAULT, False, scale=2)
         self.assertGreaterEqual(box.reader[2], 480)
-        self.assertGreaterEqual(box.reader[3], 16 * 22)
+        self.assertGreaterEqual(box.reader[3], 400)
         for width, height in (sw.CHAT_MIN, sw.CHAT_DEFAULT, (800, 700)):
             for scale in (1, 1.25, 1.5, 1.75, 2, 2.5):
                 for images in (True, False):
@@ -90,7 +90,35 @@ class OrbTests(unittest.TestCase):
                     self.assertGreaterEqual(ey, box.field)
                     self.assertLess(ey+eh, box.footer)
                     self.assertLess(ex+ew, width)
-                    self.assertLessEqual(box.footer+32, height-12)
+                    self.assertLessEqual(box.footer, height-12)
+                    self.assertEqual(box.footer - box.field, 48)
+
+    def test_compact_composer_and_thumbnail_actions_do_not_overlap_on_small_screens(self):
+        for scale in (1, 1.25, 1.5, 1.75, 2, 2.5):
+            for width, height in (sw.CHAT_MIN, sw.CHAT_DEFAULT):
+                for rows in (1, 2) if height < 414 else (1, 2, 3, 4):
+                    box = popups.ChatBoxes(width, height, True, scale, round(30*scale), rows, side=62)
+                    self.assertGreaterEqual(box.editor[2], 150)
+                    self.assertGreaterEqual(box.reader[3], 80)
+                    self.assertLess(box.reader[1] + box.reader[3], box.thumbnails - 5)
+                    self.assertLess(box.thumbnails + 36, box.field)
+                    self.assertLess(box.editor[1] + box.editor[3], box.footer)
+                    self.assertLess(box.editor[0] + box.editor[2], width - 117)
+
+    def test_incoming_updates_leave_a_long_reply_and_draft_in_place(self):
+        q = self.panel.chat
+        q.note = notices.make("demo", dict(id="a", title="A"), notices.COMPLETE, "Visible")
+        q.view = {"content": "Visible"}
+        q.content, q.jump = "Visible", "end"
+        newer = notices.make("demo", dict(id="a", title="A"), notices.COMPLETE, "Next")
+        with patch.object(q, "refresh") as refresh, patch.object(q, "work") as work:
+            q.incoming(newer)
+            self.assertEqual(q.content, "Visible")
+            self.assertIs(q.pending, newer)
+            refresh.assert_not_called()
+            q.send()
+            refresh.assert_called_once()
+            work.assert_not_called()
 
     def test_chat_resizing_keeps_the_orb_anchor_and_saves_once_when_released(self):
         p = self.panel
@@ -176,7 +204,7 @@ class OrbTests(unittest.TestCase):
         with patch.object(p, "_bounds"):
             p.click("expand")
             self.assertEqual(p.mode, "list")
-            p.click(sw.Layout(p.view, mode=p.mode).hit(228, 21))
+            p.click(sw.Layout(p.view, mode=p.mode).hit(sw.WIDTH - 20, 21))
             self.assertEqual(p.mode, "orb")
             self.assertTrue(p.hwnd)
         p.engine.set_floating.assert_not_called()
@@ -403,23 +431,23 @@ class OrbTests(unittest.TestCase):
     def test_expanding_finds_a_request_on_page_two_without_reordering_the_list(self):
         p = self.panel
         entries = tuple(sw.Item(str(i), "thread", "model", "", "running", 0,
-                                activity=activity.QUESTION if i == 5 else "") for i in range(6))
+                                activity=activity.QUESTION if i == 6 else "") for i in range(7))
         p.xy = 0, 0
         p.monitor = Mock(return_value=((0, 0, 1920, 1040), 1))
         with patch.object(p, "_submit") as submit:
             p.click("expand")
             p.engine.floating_view = sw.View("demo", True, False, items=entries, waiting=True)
             p.refresh()
-            self.assertEqual((p.layout.page, p.layout.items), (1, (entries[5],)))
-            self.assertEqual(p.layout.hit(48, 60), "5")
-            self.assertEqual(p.layout.hit(203, 60), "request:5")
-            p.click(p.layout.hit(203, 60))
-            submit.assert_called_with("switch", tid="5")
+            self.assertEqual((p.layout.page, p.layout.items), (1, (entries[6],)))
+            self.assertEqual(p.layout.hit(48, 60), "6")
+            self.assertEqual(p.layout.hit(sw.WIDTH - 53, 60), "request:6")
+            p.click(p.layout.hit(sw.WIDTH - 53, 60))
+            submit.assert_called_with("switch", tid="6")
             p.flip(-1)
             p.engine.floating_view = sw.View("demo", True, False, items=entries, waiting=True, total=2)
             p.refresh()
             self.assertEqual(p.layout.page, 0)
-            self.assertEqual(p.layout.items, entries[:5])
+            self.assertEqual(p.layout.items, entries[:6])
 
     def test_light_only_and_status_events_do_not_interrupt_a_draft(self):
         p, q = self.panel, self.panel.chat

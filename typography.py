@@ -178,7 +178,39 @@ def _table(rows, gap, refs):
             yield "headrow" if not n else "row", gap if not n else 5, runs, ()
 
 
-def orb(text, refs, sections):
+def clause_breaks(text):
+    """Suggest two-line breaks for short full-width prose; retain native copy offsets."""
+    result, pos = {}, 0
+    for line in text.replace("\r\n", "\n").split("\n"):
+        value = line.removeprefix("•\t")
+        if (16 <= len(value) <= 72 and any(c in "。！？；，" for c in value[:-1])
+                and all(unicodedata.east_asian_width(c) in ("W", "F") for c in value)):
+            # Prefer a sentence end to a comma if both parts fit in two lines.
+            possible = [i for i, c in enumerate(value, 1)
+                        if c in "。！？；，" and len(value)/2 <= i <= len(value)*.78]
+            if possible:
+                split = min(possible, key=lambda n: n + (3 if value[n-1] in "，；" else 0))
+                indent = 1.18 if line != value else 0
+                result[pos] = len(value) + indent, split + indent
+                if len(result) == 64:
+                    break
+        pos += units(line) + 1
+    return result
+
+
+def focus_index(parts, message):
+    """Locate the clicked public message without matching an echo in a prompt."""
+    if not message:
+        return None
+    for index in range(len(parts) - 1, -1, -1):
+        label, _, body = parts[index][0].partition("\n")
+        if label in ("Codex", "进度") and (body == message or
+                (message.endswith("…") and len(message) > 1 and body.startswith(message[:-1]))):
+            return index
+    return None
+
+
+def orb(text, refs, sections, *, standalone=False):
     """Flatten styled blocks with exact RichEdit character ranges, including emoji."""
     raw = text.encode("utf-16-le", "surrogatepass")
     out, targets, styles, paragraphs = [], [], [], []
@@ -224,11 +256,19 @@ def orb(text, refs, sections):
         for style, value in runs:
             if style == "link":
                 ref = refs[value]
+                if kind == "resources":
+                    if pos != start:
+                        add("　 ")
+                    add("📄" if ref["kind"] == "file" else "🌐", "symbol")
+                    add("\u00a0")
                 if targets and targets[-1]["end"] == pos:
                     add("\u2009")
                 first = pos
                 add(ref["label"])
                 targets.append(dict(ref, start=first, end=pos))
+                if kind == "resources" and ref["kind"] == "web":
+                    add("\u00a0")
+                    add("↗", "symbol")
             elif style == "marker":
                 add(value.lstrip() + "\t", "marker")
             elif style in ("text", "literal") or (style == "strong" and kind in ("heading", "title")):
@@ -253,7 +293,8 @@ def orb(text, refs, sections):
         if not known or not split or not role:
             render("plain", 6, _runs(content, "literal"))
             continue
-        render(role, 14, [("literal", name)])
+        if not standalone or role == "user":
+            render(role, 14, [("literal", name)])
         if role == "user":
             render("plain", 2, _runs(body, "literal"))
             continue
@@ -261,6 +302,15 @@ def orb(text, refs, sections):
         for kind, gap, runs in _blocks(body):
             if first_line:
                 first_line, gap = False, 2
+            elif standalone:
+                if kind in ("heading", "title"):
+                    gap = max(15, gap)
+                elif kind == "list":
+                    gap = max(7, gap)
+                elif kind == "p" and any(k == "link" for k, _ in runs) and all(
+                        k == "link" or (k == "text" and not v.strip()) for k, v in runs):
+                    kind, gap = "resources", 34
+                    runs = [(k, v) for k, v in runs if k == "link"]
             if kind == "table":
                 for row in _table(runs, gap, refs):
                     render(*row)

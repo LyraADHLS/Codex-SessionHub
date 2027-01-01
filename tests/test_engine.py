@@ -243,6 +243,47 @@ class EngineTests(unittest.TestCase):
             e.orb_option(owner, "stages", "on")
         self.assertEqual(e.snapshot()["notifications"]["overrides"], {self.one: "B"})
 
+    def test_reading_preferences_persist_per_profile_and_bad_values_never_replace_them(self):
+        owner = self.user["id"]
+        self.e.set_floating(owner, compact=False, font="MiSans", fontSize=19)
+        with patch.object(self.e, "save", side_effect=OSError):
+            with self.assertRaises(engine.Invalid):
+                self.e.set_floating(owner, fontSize=15)
+        for invalid in (dict(font="C:/fonts/external.ttf"), dict(font=None), dict(fontSize=19.0),
+                        dict(fontSize=True), dict(fontSize=21), dict(fontSize=13)):
+            with self.assertRaises(engine.Invalid):
+                self.e.set_floating(owner, **invalid)
+        restored = engine.Engine(self.folder)
+        restored.attach(self.user)
+        self.assertEqual((restored.floating_view.font, restored.floating_view.font_size), ("MiSans", 19))
+        self.assertTrue(restored.floating_view.compact)
+        restored.attach(self.other)
+        self.assertEqual((restored.floating_view.font, restored.floating_view.font_size), ("Noto Sans SC", 16))
+
+    def test_orb_focuses_the_requested_message_and_keeps_signed_links_in_each_view(self):
+        e, tid, owner = self.e, self.one, self.user["id"]
+        self.rows[tid].update(log_end=200, status="completed")
+        e.scan()
+        stage = "First look [A](https://example.org/a)"
+        reply = "## Final\n\nSee [B](https://example.org/b)"
+        latest = dict(covered=100, through=200, messages=[
+            dict(role="user", text="Echo " + stage),
+            dict(role="progress", text="Working"), dict(role="assistant", text=stage),
+            dict(role="assistant", text=reply)])
+        with patch.object(engine.rounds, "read_turn", return_value=latest):
+            view = e.quick_view(notices.make(owner, self.rows[tid], "最近一轮", ""))
+            self.assertTrue(view["context"])
+            self.assertIn("Working", view["content"])
+            self.assertIn("Echo", view["content"])
+            self.assertEqual(view["reading"][0], "Final\nSee B")
+            ref, = view["reading"][1]
+            self.assertEqual(ref["target"], "https://example.org/b")
+            e.links.validate(owner, tid, ref["target"], ref["ticket"])
+            focus = e.quick_view(notices.make(owner, self.rows[tid], notices.STAGE, stage))
+            self.assertEqual(focus["reading"][0], "First look A")
+            self.assertNotIn("receipt", focus)
+            self.assertFalse(self.sent)
+
     def test_orb_never_changes_completion_count_during_reading(self):
         e, tid, owner = self.e, self.one, self.user["id"]
         self.rows[tid].update(log_end=200, prompt="this question", preview="this answer")
