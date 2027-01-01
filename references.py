@@ -16,6 +16,11 @@ class LinkError(ValueError):
     pass
 
 
+PREVIEW_LIMIT = 65536
+ORB_LIMIT = 24000
+ORB_KINDS = ("web", "file")
+
+
 # In particular, do not interpret shell: commands, network shares or device names.
 _DRIVE = re.compile(r"^[a-zA-Z]:[\\/]")
 _CONTROL = re.compile(r'[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069\ud800-\udfff]')
@@ -179,11 +184,20 @@ def after_preview(text, cwd, limit):
     if len(text) <= limit:
         return []
     boundary = len(text[:limit].encode("utf-16-le", "surrogatepass")) // 2
-    refs = references(text[:65536], cwd, clipped=len(text) > 65536)
+    refs = references(text[:PREVIEW_LIMIT], cwd, clipped=len(text) > PREVIEW_LIMIT)
     return list(itertools.islice((ref for ref in refs if ref["end"] > boundary), 12))
 
 
-def orb_text(parts, cwd, limit=24000, *, sections=None, translate=str):
+def has_orb_link(text, cwd):
+    """Check the dashboard preview and the orb's visible tail without opening targets."""
+    cut = len(text) > PREVIEW_LIMIT
+    if any(ref["kind"] in ORB_KINDS for ref in references(text[:PREVIEW_LIMIT], cwd, clipped=cut)):
+        return True
+    return cut and any(ref["kind"] in ORB_KINDS
+                       for ref in references(text, cwd, visible_start=len(text) - ORB_LIMIT))
+
+
+def orb_text(parts, cwd, limit=ORB_LIMIT, *, sections=None, translate=str):
     """Return plain labels and matching RichEdit ranges for the visible tail only.
 
     Offsets here and in references() count UTF-16 units. RichEdit stores one
@@ -215,7 +229,7 @@ def orb_text(parts, cwd, limit=24000, *, sections=None, translate=str):
         raw = part[start:].encode("utf-16-le", "surrogatepass")
         pos = 0
         for ref in references(part, cwd, clipped=cut, visible_start=start):
-            if ref["kind"] not in ("file", "web"):
+            if ref["kind"] not in ORB_KINDS:
                 continue
             out.extend(raw[pos:ref["start"] * 2])
             # Adjacent CFE_LINK runs would otherwise merge into one EN_LINK.

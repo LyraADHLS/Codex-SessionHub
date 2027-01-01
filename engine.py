@@ -173,7 +173,8 @@ class Engine:
         with self.lock:
             require(self.identity and self.identity["id"] == owner and not self.stop.is_set(),
                     "当前账号已变化，请重新打开设置。")
-            require((key in ("enabled", "progress", "preview", "sound", "updates") and type(value) is bool)
+            require((key in ("enabled", "progress", "preview", "sound", "updates", "links", "stages")
+                     and type(value) is bool)
                     or (key == "quiet" and value in notices.QUIET_MODES))
             prefs = self.profile
             cfg = dict(prefs["notifications"])
@@ -332,16 +333,25 @@ class Engine:
                 return
             cursors = self.inbox.cursors
             offsets = {tid: cur.offset for tid, cur in cursors.items() if tid in self.rows}
-            changes = threads.changed_ends(self.identity["id"], offsets)
+            # A chat can switch to or from Persistent between board scans. Reuse
+            # the live inventory instead of classifying a reply with stale settings.
+            cfg = self.profile["notifications"]
+            context = {} if cfg["enabled"] and (cfg["stages"] or cfg["links"]) else None
+            changes = threads.changed_ends(self.identity["id"], offsets, context=context)
             watching = {tid for tid in offsets if cursors[tid].watching}
             boundaries = receipts.lookup(self.identity["id"], watching | changes.keys())
-            notified, refresh, changed = False, [], False
+            # Confirm any delayed final answers against the same account and file
+            # before release. No extra work for idle chats or a normal task end.
+            refresh = [tid for tid in offsets if tid not in changes
+                       and (reply := cursors[tid].pending_link) and time.monotonic() >= reply.due]
+            notified, changed = False, False
             for tid in watching - changes.keys():
                 changed |= bool(self.inbox.reconcile(self.rows[tid], boundaries.get(tid)))
             for tid, end in changes.items():
                 sample = self.rows[tid].copy()
-                notified |= self.inbox.observe(sample, end, self.profile["notifications"],
-                                               boundaries.get(tid))
+                if context is not None:
+                    sample.update(context[tid])
+                notified |= self.inbox.observe(sample, end, cfg, boundaries.get(tid))
                 # The quick poll may be the only scan between a question and
                 # its answer. Publish its clickable state in the same transaction.
                 for field in ("completed", "signals", "activity", "state_since"):
@@ -350,8 +360,8 @@ class Engine:
                     refresh.append(tid)
             self._sound(notified)
             if refresh:
-                # Only lifecycle transitions need a new task status and preview.
-                # An unchanged offset cannot produce a second notification.
+                # Refresh lifecycle transitions and delayed links once. The
+                # cursor consumes each pending reply before the next scan.
                 self.scan(only=refresh)
             elif changed or changes:
                 self.publish_floating()
@@ -514,7 +524,7 @@ class Engine:
             if current.get("preview"):
                 parts.append(("Codex\n" + current["preview"], current.get("more")))
                 has_reply = current.get("reply_kind") == "assistant"
-        previous_result = (note.kind == notices.COMPLETE and note.turn_id
+        previous_result = (note.kind in notices.COMPLETIONS and note.turn_id
                            and note.turn_id != current.get("turn_id"))
         if note.text and (previous_result or not any(note.text in part for part, _ in parts)):
             parts.insert(0, ("提醒 · " + note.kind + "\n" + note.text, note.text.endswith("…")))
@@ -536,7 +546,7 @@ class Engine:
                 turn = note.turn_id if note.text and not clipped else None
             elif (current.get("status") != "completed" or not snapshot
                   or (snapshot.get("turn_id") and snapshot["turn_id"] != turn)
-                  or not (has_reply or (note.kind == notices.COMPLETE and note.text and not clipped))):
+                  or not (has_reply or (note.kind in notices.COMPLETIONS and note.text and not clipped))):
                 turn = None
             cur = self.inbox.cursors.get(tid)
             if (turn and cur and cur.generation is generation and turn in cur.signals

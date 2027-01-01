@@ -83,6 +83,51 @@ class ReadSyncTests(unittest.TestCase):
         with patch.object(engine.account, "get_account", return_value=self.e.identity):
             return self.e.quick_view(note)
 
+    def test_pending_link_releases_on_idle_poll_then_completes_and_clears_once(self):
+        e = self.e
+        e.profile["notifications"]["links"] = True
+        text = "Open [the report](https://example.org/report)"
+        item = dict(type="AgentMessage", id="reply", phase="final_answer",
+                    content=[dict(type="Text", text=text)])
+        self.append("a", dict(type="task_started", turn_id="turn"),
+                    dict(type="item_completed", turn_id="turn", item=item))
+        with patch.object(notices.time, "monotonic", return_value=100) as clock:
+            e.check_signals()
+            self.assertFalse(self.shown())
+            clock.return_value += 2
+            e.check_signals()
+            e.check_signals()
+            link, = self.shown()
+            self.assertEqual((link.kind, e.floating_view.completed), (notices.LINK, 0))
+            self.assertNotIn("receipt", self.open_result(link))
+            self.append("a", dict(type="task_complete", turn_id="turn", last_agent_message=text))
+            e.check_signals()
+        promoted = e.inbox.find(link.key)
+        self.assertEqual(promoted.kind, notices.LINK_DONE)
+        self.assertEqual(len(self.shown()), 1)
+        self.assertEqual(e.floating_view.completed, 1)
+        e.viewed_result(self.owner, "a", self.open_result(promoted)["receipt"])
+        e.check_signals()
+        self.assertEqual((e.floating_view.completed, e.floating_view.total), (0, 1))
+        self.assertFalse(e.inbox.recent)
+
+    def test_fast_poll_uses_current_persistent_mode_without_waiting_for_board(self):
+        e = self.e
+        e.profile["notifications"]["stages"] = True
+        self.append("a", dict(type="task_started", turn_id="turn"))
+        e.check_signals()
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute("ALTER TABLE threads ADD COLUMN reasoning_effort TEXT")
+            for mode in ("persistent", "high"):
+                db.execute("UPDATE threads SET reasoning_effort=? WHERE id='a'", (mode,))
+                db.commit()
+                item = dict(type="AgentMessage", id=mode, delivery="async", phase="final_answer",
+                            content=[dict(type="Text", text=mode)])
+                self.append("a", dict(type="item_completed", turn_id="turn", item=item))
+                e.check_signals()
+        self.assertEqual([(n.kind, n.text) for n in self.shown()], [(notices.STAGE, "persistent")])
+        self.assertEqual(e.floating_view.completed, 0)
+
     def test_viewed_result_consumes_exact_turn_only_after_display_and_never_writes_back(self):
         e = self.e
         self.complete("a", "first", "second")

@@ -5,7 +5,7 @@ from functools import lru_cache
 
 import activity
 import notices
-from switcher import (OPTIONS, OPTIONS_TOP, OPTION_HEIGHT, OPTIONS_END, QUIET_LABELS,
+from switcher import (OPTIONS, OPTIONS_TOP, OPTION_HEIGHT, OPTIONS_END, QUIET_LABELS, EXTRAS_TOP, EXTRAS_GAP,
                       LANGUAGE_TOP, LANGUAGE_BUTTONS, HEADER, ROW, FOOTER)
 from winpaint import Artwork, bind
 
@@ -169,7 +169,7 @@ def accent(kind):
         return AMBER
     if kind in activity.UPDATES:
         return ROSE
-    return AQUA if kind == "任务完成" else LILAC
+    return AQUA if kind in (*notices.COMPLETIONS, notices.LINK) else LILAC
 
 
 def _orb(c, art, view, notice, glow=""):
@@ -225,12 +225,17 @@ def _settings(c, layout, hover, notice, saving):
         c.text(tr("确认退出"), 126, 122, 108, 36, 13, ICE, True, 1)
         return
     opts = v.options or (False,) * len(OPTIONS)
+    c.box(14, EXTRAS_TOP, w - 28, 1, EDGE)
+    heading = tr("始终只亮灯，以下也不弹窗") if "always" in opts else tr("全屏时也弹窗")
+    c.text(heading, 19, EXTRAS_TOP + 3, w - 38, EXTRAS_GAP - 2, 11, LILAC)
     for i, (key, label) in enumerate(OPTIONS):
         y = OPTIONS_TOP + i * OPTION_HEIGHT
+        if y >= EXTRAS_TOP:
+            y += EXTRAS_GAP
         active = v.owner and (not i or opts[0])
         if hover == key and active:
             c.box(10, y + 1, w - 20, OPTION_HEIGHT - 2, 0x1A263D, 8)
-        c.text(tr(label), 19, y, 104 if key == "quiet" else 127, OPTION_HEIGHT, 13, ICE if active else FAINT)
+        c.text(tr(label), 19, y, 104 if key == "quiet" else w - 83, OPTION_HEIGHT, 13, ICE if active else FAINT)
         if key == "quiet":
             choice = QUIET_LABELS.get(opts[i], "全屏时") if i < len(opts) else "全屏时"
             c.text(tr(choice) + "  ›", 122, y, w - 142, OPTION_HEIGHT, 13,
@@ -239,7 +244,7 @@ def _settings(c, layout, hover, notice, saving):
         if i == 0 and v.owner:
             detail = ("含进度" if opts[1] else "已开启") if opts[0] else "已关闭"
             c.text(tr(detail), 123, y, 56, OPTION_HEIGHT, 11, LILAC, False, 2)
-        on = active and (i >= len(opts) or opts[i])
+        on = active and i < len(opts) and opts[i]
         c.box(w - 54, y + 9, 35, 19, 0x455278 if key in saving else AQUA if on else 0x35415C, 9.5)
         c.dot(w - 35 if on else w - 51, y + 12, 13, 13, NIGHT if on else ICE)
     c.box(14, LANGUAGE_TOP, w - 28, 1, EDGE)

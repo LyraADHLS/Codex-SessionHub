@@ -6,6 +6,8 @@ const SessionHubNotices = (() => {
     tr("任务完成"),
     c.mode === "A" && tr("进度"),
     c.updates && tr("提问与异常"),
+    c.links && tr("蓝色链接提醒"),
+    c.stages && tr("持续模式阶段回复"),
     c.quiet === "always" && tr("只亮灯"),
   ].filter(Boolean).join(" · ");
   const options = (choices, chosen) =>
@@ -58,6 +60,16 @@ const SessionHubNotices = (() => {
           <small>${tr("提问和授权卡片保留到回应或收起。失败和中断提示 3 秒。均不响铃。")}</small></span>
           <input type="checkbox" role="switch" id="ntUpdates" aria-label="${tr("提问与异常")}" ${c.updates ? "checked" : ""}>
         </label>
+        <label class="ntHeading ntProgress" for="ntLinks">
+          <span><b>${tr("蓝色链接提醒")}</b>
+          <small>${tr("回复含可点击的网页或文件链接时提醒一次。")}</small></span>
+          <input type="checkbox" role="switch" id="ntLinks" aria-label="${tr("蓝色链接提醒")}" ${c.links ? "checked" : ""}>
+        </label>
+        <label class="ntHeading ntProgress" for="ntStages">
+          <span><b>${tr("持续模式阶段回复")}</b>
+          <small>${tr("只提醒单独发出的阶段答复，普通进度不弹。")}</small></span>
+          <input type="checkbox" role="switch" id="ntStages" aria-label="${tr("持续模式阶段回复")}" ${c.stages ? "checked" : ""}>
+        </label>
         <div class="ntChoices">
           <label class="ntWide">${tr("只亮灯")}<select id="ntQuiet">${options(
             [
@@ -67,8 +79,8 @@ const SessionHubNotices = (() => {
             ],
             c.quiet,
           )}</select></label>
-          <small class="ntWide ntLightHint">${tr("全屏时只亮灯，返回桌面后汇总待回应和未查看的完成项。选「始终」不汇总。")}</small>
-          <label class="ntWide">${tr("完成和进度停留时间")}<select id="ntSeconds">${options(
+          <small class="ntWide ntLightHint">${tr("全屏时只亮灯，返回桌面后汇总待回应和未查看的完成项。开启的链接和阶段回复仍会弹窗。选「始终」可关闭所有弹窗和汇总。")}</small>
+          <label class="ntWide">${tr("提醒卡片停留时间")}<select id="ntSeconds">${options(
             [
               [3, tr("3 秒")],
               [6, tr("6 秒")],
@@ -91,6 +103,8 @@ const SessionHubNotices = (() => {
       enabled: $("#ntEnabled").checked,
       mode: $("#ntProgress").checked ? "A" : "B",
       updates: $("#ntUpdates").checked,
+      links: $("#ntLinks").checked,
+      stages: $("#ntStages").checked,
       quiet: $("#ntQuiet").value,
       seconds: +$("#ntSeconds").value,
       corner: state.notifications.corner,
@@ -143,7 +157,7 @@ const SessionHubNotices = (() => {
     if (!modal.open || !$("#noticePane")) return;
     $("#ntCount").textContent = notes.length;
     const list = $("#ntList"),
-      fingerprint = JSON.stringify(notes.map((n) => [n.key, n.text]));
+      fingerprint = JSON.stringify(notes.map((n) => [n.key, n.kind, n.text]));
     // A public question may acquire its title after the initial notification.
     if (list.shown === fingerprint) return;
     list.shown = fingerprint;

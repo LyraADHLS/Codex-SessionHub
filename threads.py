@@ -53,7 +53,7 @@ def _names(home):
     return names
 
 
-def _inventory(home, owner, thread_id=None, *, selected=None):
+def _inventory(home, owner, thread_id=None, *, selected=None, reply_context=False):
     if (owner is not None and not owner) or (selected is not None and not selected):
         return []
     with closing(_db(home)) as db:
@@ -66,6 +66,8 @@ def _inventory(home, owner, thread_id=None, *, selected=None):
         if selected is None:
             optional.update(("title", "name", "cwd", "updated_at", "updated_at_ms",
                              "model", "model_provider", "reasoning_effort"))
+        elif reply_context:
+            optional.update(("cwd", "reasoning_effort"))
         select = ", ".join(sorted(required | (columns & optional)))
         query = f"SELECT {select} FROM threads WHERE archived=0"
         params = ()
@@ -92,7 +94,12 @@ def _inventory(home, owner, thread_id=None, *, selected=None):
             if not key or (owner is not None and key != owner):
                 continue
             if selected is not None:
-                rows.append({"id": row["id"], "owner": key, "_path": row["rollout_path"]})
+                entry = {"id": row["id"], "owner": key, "_path": row["rollout_path"]}
+                if reply_context:
+                    entry["cwd"] = row.get("cwd") if isinstance(row.get("cwd"), str) else ""
+                    effort = row.get("reasoning_effort")
+                    entry["reasoning_effort"] = effort.strip() if isinstance(effort, str) else ""
+                rows.append(entry)
                 continue
             title = row.get("name")
             if not title:
@@ -312,13 +319,13 @@ def _observe(home, row, cache=None):
     return row
 
 
-def changed_ends(owner, offsets):
+def changed_ends(owner, offsets, *, context=None):
     """Cheap live check. Validate ownership, then inspect only size and the newline."""
     if not offsets:
         return {}
     home = _home()
     changed = {}
-    for row in _inventory(home, owner, selected=offsets):
+    for row in _inventory(home, owner, selected=offsets, reply_context=context is not None):
         tid = row["id"]
         if tid not in offsets:
             continue
@@ -332,6 +339,8 @@ def changed_ends(owner, offsets):
                 stream.seek(size - 1)
                 if stream.read(1) == b"\n":
                     changed[tid] = size
+                    if context is not None:
+                        context[tid] = {k: row[k] for k in ("cwd", "reasoning_effort")}
         except (OSError, ValueError, AttributeError, TypeError, RecursionError):
             continue
     return changed

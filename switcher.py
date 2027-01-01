@@ -12,9 +12,11 @@ MAX_ROWS = 5
 NEXT_HEIGHT = 31
 OPTIONS = (("enabled", "任务提醒"), ("progress", "实时进度提醒"),
            ("preview", "显示消息摘要"), ("sound", "播放提示音"),
-           ("updates", "提问与异常"), ("quiet", "只亮灯"))
+           ("updates", "提问与异常"), ("quiet", "只亮灯"),
+           ("links", "蓝色链接提醒"), ("stages", "持续模式阶段回复"))
 OPTIONS_TOP, OPTION_HEIGHT = 53, 36
-LANGUAGE_TOP = OPTIONS_TOP + len(OPTIONS) * OPTION_HEIGHT
+EXTRAS_TOP, EXTRAS_GAP = OPTIONS_TOP + (len(OPTIONS) - 2) * OPTION_HEIGHT, 23
+LANGUAGE_TOP = OPTIONS_TOP + len(OPTIONS) * OPTION_HEIGHT + EXTRAS_GAP
 LANGUAGE_BUTTONS = (("auto", 14, 65), ("zh-CN", 81, 84), ("en", 167, 67))
 OPTIONS_END = LANGUAGE_TOP + 48
 QUIET_LABELS = {"auto": "全屏时", "always": "始终", "never": "关闭"}
@@ -111,7 +113,8 @@ def project(identity, profile, catalog, rows, problem="", language=localization.
     cfg = profile.get("notifications", {})
     options = (cfg.get("enabled", True), cfg.get("mode", "B") == "A",
                cfg.get("preview", False), profile.get("sound", True),
-               cfg.get("updates", True), cfg.get("quiet", "auto"))
+               cfg.get("updates", True), cfg.get("quiet", "auto"),
+               cfg.get("links", False), cfg.get("stages", False))
     total = sum(int(row.get("completed", 0)) for row in rows.values())
     waiting = any(row.get("activity") in activity.REQUESTS for row in rows.values())
     if prefs["compact"]:
@@ -295,6 +298,10 @@ class Layout:
                     if left <= x < left + width:
                         return "language:" + mode
             if OPTIONS_TOP <= y < LANGUAGE_TOP and self.view.owner:
+                if EXTRAS_TOP <= y < EXTRAS_TOP + EXTRAS_GAP:
+                    return ""
+                if y >= EXTRAS_TOP:
+                    y -= EXTRAS_GAP
                 index = int((y - OPTIONS_TOP) // OPTION_HEIGHT)
                 if index and self.view.options and not self.view.options[0]:
                     return ""

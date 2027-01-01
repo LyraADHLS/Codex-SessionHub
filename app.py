@@ -88,7 +88,18 @@ class Handler(BaseHTTPRequestHandler):
                 or self.headers.get_content_type() != "application/json"
                 or not secrets.compare_digest(self.headers.get("X-SessionHub", "").encode(),
                                               server.key.encode())):
-            return self.reply(403, {"message": "请从 Codex SessionHub 托盘图标重新打开"})
+            self.reply(403, {"message": "请从 Codex SessionHub 托盘图标重新打开"})
+            # On Windows an unread POST can reset the connection before a stale
+            # dashboard receives the error. Discard at most one small chunk
+            # after rejecting it. Never parse or dispatch the rejected body.
+            try:
+                size = int(self.headers.get("Content-Length", 0))
+                if 0 < size <= 8192:
+                    self.connection.settimeout(0.1)
+                    self.rfile.read1(size)
+            except (ValueError, OSError):
+                pass
+            return
         try:
             size = int(self.headers.get("Content-Length", 0))
             if not 0 < size <= pictures.MAX_REQUEST:

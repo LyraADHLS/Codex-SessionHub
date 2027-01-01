@@ -9,14 +9,19 @@ import uuid
 
 import activity
 import history
+import references
 import typography
 from messages import STARTS, ENDS, STOPPED, child_event, event_time, identifier, terminal_status, visible
 
 QUIET_MODES = ("auto", "always", "never")
 DEFAULTS = dict(enabled=True, mode="B", seconds=6, corner="br", preview=False,
-                updates=True, quiet="auto")
+                updates=True, quiet="auto", links=False, stages=False)
 # Keep the on-disk A/B values compatible. Both wait for the root completion.
 PROGRESS, COMPLETE = "实时进度", "任务完成"
+LINK, STAGE, LINK_DONE = "有新链接", "阶段回复", "完成 · 链接"
+COMPLETIONS = (COMPLETE, LINK_DONE)
+FULLSCREEN_ALERTS = (LINK, STAGE, LINK_DONE)
+REPLY_GRACE = 1.5  # Allow a separate terminal record to arrive on the next normal poll.
 LIMIT = 60
 
 
@@ -28,6 +33,7 @@ def settings(value=None, *, strict=False):
         overrides = config["overrides"]
         if (len(config) == len(DEFAULTS) + 1
                 and type(config["enabled"]) is bool and type(config["preview"]) is bool
+                and type(config["links"]) is bool and type(config["stages"]) is bool
                 and type(config["updates"]) is bool and config["quiet"] in QUIET_MODES
                 and config["mode"] in ("A", "B")
                 and type(config["seconds"]) is int and config["seconds"] in (0, 3, 6, 10)
@@ -47,9 +53,17 @@ def mode_for(config, tid):
             if config["enabled"] else "off")
 
 
-def updates_for(config, tid):
-    return (config["enabled"] and config["updates"]
+def follows(config, tid, option):
+    return (config["enabled"] and config[option]
             and config["overrides"].get(tid) not in ("B", "off"))
+
+
+def updates_for(config, tid):
+    return follows(config, tid, "updates")
+
+
+def extra_enabled(config, tid, kind):
+    return follows(config, tid, "stages" if kind == STAGE else "links")
 
 
 def clip(text, limit=6000):
@@ -109,7 +123,7 @@ class Recap:
         return bool(self.waiting)
 
     def label(self, tr):
-        done = sum(s.kind == COMPLETE for s in self.signals)
+        done = sum(s.kind in COMPLETIONS for s in self.signals)
         parts = []
         if self.waiting:
             parts.append(tr("待回应 {n}", n=self.waiting))
@@ -128,6 +142,13 @@ def sample(owner, mode):
                   PROGRESS if mode == "A" else COMPLETE,
                   "两版封面已整理好。第一版留白更多，第二版突出标题。你更喜欢哪一版？",
                   int(time.time()), True)
+
+
+@dataclass(frozen=True)
+class PendingLink:
+    text: str
+    turn: str
+    due: float
 
 
 class Cursor:
@@ -150,6 +171,8 @@ class Cursor:
         self.seen = deque(maxlen=128)
         self.last = None
         self.final = ""
+        self.final_link = False
+        self.pending_link = None
         if self.turn and row.get("status") in ("completed", "aborted"):
             self.ended.add(self.turn)
         if row.get("preview"):
@@ -168,8 +191,20 @@ class Cursor:
         label = self.requests.label
         return (self.turn, label, self.requests.group) if label else None
 
-    def parse(self, events, mode, row, *, updates=False, preview=False):
+    def queue_reply(self, batch, kind, text, turn):
+        if turn and turn not in self.watching:
+            self.watching.add(turn)
+            self.checked = None
+        batch.append((kind, text, turn))
+
+    def release_link(self, batch):
+        reply, self.pending_link = self.pending_link, None
+        if reply and reply.turn == self.turn and reply.turn not in self.ended:
+            self.queue_reply(batch, LINK, reply.text, reply.turn)
+
+    def parse(self, events, mode, row, *, updates=False, preview=False, links=False, stages=False):
         batch = deque(maxlen=LIMIT)
+        cwd = row.get("cwd") or ""
         previous = self.request
         self.rewound = self.lifecycle = False
         for payload in events:
@@ -182,6 +217,7 @@ class Cursor:
                 self.rewound = self.lifecycle = True
                 self.generation = object()
                 self.turn, self.final, self.last = "", "", None
+                self.pending_link, self.final_link = None, False
                 self.started_at = 0
                 self.requests = activity.Requests()
                 self.child_scope.clear()
@@ -217,10 +253,15 @@ class Cursor:
                     self.watching.add(turn)
                     self.checked = None
                     if mode != "off":
-                        text = payload.get("last_agent_message")
-                        text = clip(text) if isinstance(text, str) else ""
-                        final = self.final if not self.turn or self.turn == turn else ""
-                        batch.append((COMPLETE, text or final or "任务已完成。", turn))
+                        raw = payload.get("last_agent_message")
+                        text = clip(raw) if isinstance(raw, str) else ""
+                        current = not self.turn or self.turn == turn
+                        linked = links and (references.has_orb_link(raw, cwd) if text else current and self.final_link)
+                        result = text or (self.final if current else "") or "任务已完成。"
+                        # One delivered reply can also be echoed by task_complete.
+                        if batch and batch[-1] in ((LINK, result, turn), (STAGE, result, turn)):
+                            batch.pop()
+                        batch.append((LINK_DONE if linked else COMPLETE, result, turn))
                 elif (updates and mode != "off" and status in ("aborted", "error")
                       and "cancel" not in kind and payload.get("status") not in ("cancelled", "canceled")
                       and payload.get("reason") not in ("user_cancelled", "user_canceled", "user_interrupt")):
@@ -231,6 +272,7 @@ class Cursor:
                     self.checked = None
                 if self.turn == turn:
                     self.final = ""
+                    self.pending_link, self.final_link = None, False
                     self.started_at = 0
                     self.requests = activity.Requests()
                     self.child_scope.clear()
@@ -241,19 +283,24 @@ class Cursor:
                     self.requests = activity.Requests()
                     self.child_scope.clear()
                     self.started_at = 0
+                self.pending_link, self.final_link = None, False
                 if kind in STARTS and not self.started_at:
                     self.started_at = (event_time(payload.get("started_at"))
                                        or event_time(payload.get("_recorded_at")) or int(time.time()))
                 self.turn, self.last, self.final = turn, None, ""
             if mode == "off":
                 continue
-            if (updates and self.turn and (turn == self.turn or (not turn and not self.child_scope))
-                    and (key := activity.published(payload))):
+            public = payload.get("item") if kind == "item_completed" else payload
+            if not isinstance(public, dict):
+                continue
+            if public.get("questions") is not None and public.get("type") in ("AgentMessage", "agent_message"):
                 # The async card and its tool acknowledgement share one call ID.
                 # Never treat its text as a final answer or progress preview.
-                title = activity.question_title(payload["item"]) if preview else ""
-                self.requests.consume(dict(type="_published_question", call_id=key,
-                                           _recorded_at=payload.get("_recorded_at")), title)
+                if (updates and self.turn and (turn == self.turn or (not turn and not self.child_scope))
+                        and (key := activity.published(payload))):
+                    title = activity.question_title(public) if preview else ""
+                    self.requests.consume(dict(type="_published_question", call_id=key,
+                                               _recorded_at=payload.get("_recorded_at")), title)
                 continue
             item = visible(payload)
             if not item:
@@ -266,6 +313,7 @@ class Cursor:
                              and bool(identifier(user.get("client_id"))))
                     self.requests.answer(text, typed=typed)
                 self.last, self.final = None, ""
+                self.pending_link, self.final_link = None, False
                 continue
             if not isinstance(text, str) or not text.strip():
                 continue
@@ -279,15 +327,28 @@ class Cursor:
                                             and payload.get("phase") is None):
                     continue
             self.last = (kind, role, digest)
-            if role == "assistant":
-                # Persistent may publish several final_answer items before it ends.
+            source = turn or self.turn
+            eligible = bool(source and source not in self.ended and (turn or not self.child_scope))
+            linked = bool(eligible and links and references.has_orb_link(text, cwd))
+            # A standalone user-facing answer uses delivery=async. The phase
+            # final_answer is also used for ordinary endings and for questions.
+            separate = public.get("delivery") == "async"
+            stage = (eligible and stages and row.get("reasoning_effort") == "persistent"
+                     and separate and role == "assistant")
+            alert = LINK if linked else STAGE if stage else ""
+            if role == "assistant" and not separate:
+                # Never carry an independent stage reply forward as a terminal result.
                 self.final = clip(text)
+                self.final_link = linked
+                if self.pending_link and (not linked or self.pending_link.text != self.final):
+                    self.release_link(batch)
+                if linked:
+                    self.pending_link = PendingLink(self.final, source, time.monotonic() + REPLY_GRACE)
+                    continue
+            if alert:
+                self.queue_reply(batch, alert, clip(text), source)
             elif role == "progress" and mode == "A":
-                source = turn or self.turn
-                if source and source not in self.watching:
-                    self.watching.add(source)
-                    self.checked = None
-                batch.append((PROGRESS, clip(text), source))
+                self.queue_reply(batch, PROGRESS, clip(text), source)
         # A request answered or superseded within the same scan never flashes.
         if self.request and self.request != previous and updates and mode != "off":
             batch.append((self.requests.label, self.requests.title, self.turn))
@@ -344,6 +405,8 @@ class Inbox:
             self.recent = deque((replace(n, text="") if n.kind == activity.QUESTION and n.text else n
                                  for n in self.recent), maxlen=LIMIT)
         for tid, cur in self.cursors.items():
+            if cur.pending_link and not follows(config, tid, "links"):
+                cur.pending_link = None
             if not config["preview"]:
                 cur.requests.titles.clear()
             if not updates_for(config, tid):
@@ -397,6 +460,14 @@ class Inbox:
         previous = old.request if old else None
         fresh = self._advance(row, end, config)
         cur = self.cursors.get(tid)
+        if (cur and cur.pending_link and cur.offset == end
+                and time.monotonic() >= cur.pending_link.due):
+            # Only a fully read snapshot may release a possible final answer.
+            if self.post and follows(config, tid, "links"):
+                fresh = list(fresh)
+                cur.release_link(fresh)
+            else:
+                cur.pending_link = None
         if previous and previous != cur.request:
             self.settle(tid, previous[0])
         elif previous and old.requests.title != cur.requests.title:
@@ -412,6 +483,8 @@ class Inbox:
         for kind, text, turn in fresh:
             if turn in read and kind not in activity.REQUESTS:
                 continue
+            if kind in COMPLETIONS and self.promote(tid, turn, text, kind):
+                continue
             note = make(self.owner, row, kind, text, turn)
             # Keep a long-lived card usable while other tasks generate traffic.
             # There is at most one live request per monitored thread (max 30).
@@ -420,14 +493,31 @@ class Inbox:
                 if expired:
                     self.recent.remove(expired)
             self.recent.appendleft(note)
-            if quiet is None:
-                quiet = self.light_only(config)
             prefs = config.copy()
-            if quiet:
+            if kind in FULLSCREEN_ALERTS:
+                silent = config["quiet"] == "always"
+            else:
+                if quiet is None:
+                    quiet = self.light_only(config)
+                silent = quiet
+            if silent:
                 prefs["lightOnly"] = True
             self.post("show", (note, prefs, False))
-            audible |= not quiet and kind not in activity.UPDATES
+            audible |= not silent and kind not in activity.UPDATES
         return audible
+
+    def promote(self, tid, turn, text, kind):
+        """A late terminal echo updates a just-delivered card without another sound."""
+        for i, n in enumerate(self.recent):
+            if n.tid != tid or n.turn_id != turn:
+                continue
+            if (n.kind in (LINK, STAGE) and n.text == text
+                    and 0 <= time.time() - n.at <= 6):
+                self.recent[i] = replace(n, kind=kind)
+                self.post("promote", self.recent[i])
+                return True
+            break
+        return False
 
     def _advance(self, row, end, config):
         """Start at launch or selection, even if an old profile has read positions."""
@@ -469,7 +559,8 @@ class Inbox:
             tracking = {"requests": tuple(cur.requests.pending)} if cur.requests.pending else {}
             events = history.notice_events(tid, self.owner, old.offset, end, **tracking)
             fresh = cur.parse(events, mode, row, updates=updates_for(config, tid),
-                              preview=config["preview"])
+                              preview=config["preview"], links=follows(config, tid, "links"),
+                              stages=follows(config, tid, "stages"))
         except (OSError, sqlite3.Error, history.HistoryError):
             return ()
         except (ValueError, KeyError, TypeError):

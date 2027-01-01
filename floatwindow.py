@@ -231,7 +231,9 @@ class Panel:
         if self.mode == "orb" and self.deferred:
             target = (self.owner, False)
         elif (self.mode == "alert" and not self.alert[0].demo
-              and self.alert[1]["quiet"] == "auto"):
+              and self.alert[1]["quiet"] == "auto"
+              and (self.alert[0].kind not in notices.FULLSCREEN_ALERTS or
+                   any(n.kind not in notices.FULLSCREEN_ALERTS for n, _ in self.alerts))):
             target = (self.owner, True)
         if target != self._watch:
             self._watch = target
@@ -257,7 +259,7 @@ class Panel:
 
     def defer(self, note, prefs):
         if (not note.demo and prefs["quiet"] == "auto"
-                and note.kind in (notices.COMPLETE, *activity.REQUESTS) and note.turn_id):
+                and note.kind in (*notices.COMPLETIONS, *activity.REQUESTS) and note.turn_id):
             self.deferred.add(notices.Signal(note.tid, note.turn_id, note.kind))
             self.recap_prefs = prefs
 
@@ -265,9 +267,20 @@ class Panel:
         if self.alert and not self.pressed:
             # A pending question can predate the game. Do not lose it when
             # later progress or a completion puts the orb in light-only mode.
+            allowed = deque(maxlen=notices.LIMIT)
             for item in (self.alert, *self.alerts):
-                self.defer(*item)
-            self.enter("orb")
+                if item[0].kind in notices.FULLSCREEN_ALERTS:
+                    allowed.append(item)
+                else:
+                    self.defer(*item)
+            self.alerts = allowed
+            if not allowed:
+                self.enter("orb")
+            elif self.alert is allowed[0]:
+                allowed.popleft()
+                self.queue_changed()
+            else:
+                self.advance_alert()
 
     def screen_changed(self, watch):
         if not watch or watch is not self._watch or self.dragged or self.pressed:
@@ -342,6 +355,7 @@ class Panel:
             return note.title, note.kind
 
     def queue_changed(self):
+        self.watch_display()
         if self.layout.upcoming != self.upcoming() and not self.dragged:
             self._bounds(self.pin, self.page)
         else:
@@ -399,16 +413,22 @@ class Panel:
             self.alerts.clear()
         elif kind == "result":
             self.chat.finish(*data)
-        elif kind == "questionPreview" and data.owner == self.owner:
+        elif kind in ("questionPreview", "promote") and data.owner == self.owner:
             def updated(entry):
                 note, prefs = entry
-                if note.kind == activity.QUESTION and note.key == data.key and prefs["preview"]:
+                if kind == "promote" and note.kind in (notices.LINK, notices.STAGE) and note.key == data.key:
+                    return data, prefs
+                if (kind == "questionPreview" and note.kind == activity.QUESTION
+                        and note.key == data.key and prefs["preview"]):
                     return data, prefs
                 return entry
+            before = self.upcoming()
             self.alerts = deque(map(updated, self.alerts), maxlen=notices.LIMIT)
             if self.alert and (entry := updated(self.alert)) != self.alert:
                 self.alert = entry
                 self._bounds(self.pin, self.page)
+            elif before != self.upcoming():
+                self.queue_changed()
         elif kind == "applied":
             owner, action, values, ok = data
             if action == "language":
@@ -446,7 +466,7 @@ class Panel:
                 self.chat.clear(keep)
             def retained(note):
                 if kind == "countsCleared":
-                    return not isinstance(note, notices.Signal) or note.kind != notices.COMPLETE
+                    return not isinstance(note, notices.Signal) or note.kind not in notices.COMPLETIONS
                 if kind == "settled":
                     return note.kind not in activity.REQUESTS or (note.tid, note.turn_id) != value
                 if kind == "read":
@@ -454,6 +474,8 @@ class Panel:
                     return note.kind in activity.REQUESTS or note.tid != read_tid or note.turn_id not in read_turns
                 if kind == "settings" and note.kind in activity.UPDATES:
                     return notices.updates_for(value, note.tid)
+                if kind == "settings" and note.kind in (notices.LINK, notices.STAGE):
+                    return notices.extra_enabled(value, note.tid, note.kind)
                 return keep(note.tid) and not (
                     kind == "settings" and note.kind == notices.PROGRESS
                     and notices.mode_for(value, note.tid) != "A")
@@ -466,6 +488,9 @@ class Panel:
                     return notices.Recap(remaining) if remaining else None
                 if kind == "settings" and not value["preview"] and note.kind == activity.QUESTION:
                     note = replace(note, text="")
+                if (kind == "settings" and note.kind == notices.LINK_DONE
+                        and not notices.follows(value, note.tid, "links")):
+                    note = replace(note, kind=notices.COMPLETE)
                 return note if retained(note) else None
 
             if self.deferred:
@@ -511,6 +536,16 @@ class Panel:
                         self.defer(note, prefs)
                         self.watch_display()
                 self.light(note)
+            elif (note.kind in notices.FULLSCREEN_ALERTS and self.mode == "alert" and not note.demo
+                  and prefs["quiet"] == "auto" and self._watch and self.engine.inbox.fullscreen
+                  and self.engine.inbox.fullscreen()):
+                # A pinned question may have been visible before entering a game.
+                # Defer it before displaying the selected full-screen exception.
+                self.hide_alerts()
+                if self.mode == "alert":
+                    self.queue_alert(note, prefs)
+                else:
+                    self.show_alert(note, prefs)
             elif (self.deferred and self.mode == "orb" and not note.demo
                   and note.kind in (notices.PROGRESS, notices.COMPLETE, *activity.REQUESTS)):
                 # New events during the return debounce belong to the same card.

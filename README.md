@@ -1,8 +1,8 @@
 # Codex SessionHub
 
-**尚在开发中 · Under active development**　|　Windows x64　|　1.23.0 Preview 1　|　[MIT License](LICENSE)
+**尚在开发中 · Under active development**　|　Windows x64　|　1.24.0 Preview 1　|　[MIT License](LICENSE)
 
-[简体中文](#简体中文) · [English](#english) · [预览版下载 / Releases](https://github.com/LyraADHLS/Codex-SessionHub/releases) · [更新说明 / Release notes](docs/releases/v1.23.0-preview.1.md)
+[简体中文](#简体中文) · [English](#english) · [预览版下载 / Releases](https://github.com/LyraADHLS/Codex-SessionHub/releases) · [更新说明 / Release notes](docs/releases/v1.24.0-preview.1.md)
 
 **一个悬浮球，跟进多个 Codex 会话。** 一眼看清哪些任务已完成、哪些对话有新提问，方便时再回复。
 
@@ -53,8 +53,10 @@ The interface supports English and Simplified Chinese. Right-click the orb to sw
 - **想知道在问什么**，右键悬浮球，开启「显示消息摘要」。有公开问题时，[卡片](docs/question-zh.png)会显示问题开头。授权请求只显示类型。
 - **想知道等了多久**，点开[对话列表](docs/elapsed-zh.png)。执行中的会话显示运行时长，有提问或授权请求时显示等待时长。
 
-- **全屏时**光边亮约 4 秒，不弹窗、不响铃。进度不补弹，汇总不重复计数。右键悬浮球，将「只亮灯」改成「始终」可关闭所有弹窗和汇总。独占全屏游戏可能遮住悬浮球。
-- **只想收到完成提醒**，可以关闭「提问与异常」和「实时进度提醒」。看板「通知」能为单个对话覆盖全局设置。原生提问和授权始终交由你在 Codex 中处理。
+- **想在全屏时看到重要回复**，右键悬浮球，分别开启「蓝色链接提醒」和「持续模式阶段回复」。两项默认关闭。前者提醒你查看网页或文件，后者只提醒持续模式下单独发出的答复。「正在检查文件」这类普通进度由另一个开关控制。
+- **同一条回复只弹一张卡片**，全屏时也不抢焦点，声音跟随「播放提示音」。只有主任务成功结束才加数。链接要点开才会访问。
+- **只想亮灯**，把「只亮灯」设为「始终」，所有弹窗和汇总都会关闭。独占全屏游戏可能遮住悬浮球。
+- **只想收到完成提醒**，在看板「通知」中将对应对话设为「仅任务完成」。提问和授权仍在 Codex 中处理。
 - **设置快捷键**时，在看板按 `Alt + K`，选中对话并绑定按键。详见[使用手册](docs/GUIDE.md)和[版本记录](docs/RELEASE.md)。
 
 ### 从源码运行
@@ -90,7 +92,7 @@ Codex SessionHub 采用 [MIT 许可证](LICENSE)。Windows 压缩包内的 `LICE
 
 ## English
 
-Play in full screen and the orb glows silently. Back on the desktop, you get [one recap](docs/recap-en.png) if a request still needs a response or a finished task is still unseen. Click **View sessions** to find the relevant conversations.
+By default, the orb glows silently in full screen. Back on the desktop, you get [one recap](docs/recap-en.png) if a request still needs a response or a finished task is still unseen. Click **View sessions** to find the relevant conversations.
 
 ### Quick start
 
@@ -121,8 +123,10 @@ If three tasks finish, read one in Codex and open another result in the orb. Aft
 - **Preview a question.** Right-click the orb and enable **Message previews**. The [card](docs/question-en.png) shows the start of the question when available. Permission requests show only their type.
 - **Check elapsed time.** Open the [session list](docs/elapsed-en.png) to see how long each task has run or how long a question or permission request has been waiting.
 
-- **Full screen** defaults to a four-second glow without a popup or sound. The recap skips progress updates and leaves the count unchanged. To silence popups and skip recaps, right-click the orb and set **Light only** to **Always**. Exclusive full-screen games may hide the orb.
-- For **completion alerts only**, turn off **Questions & errors** and **Progress alerts**. Per-session choices under **Notifications** can override global settings. You handle questions and approvals in Codex.
+- **Choose which replies can interrupt full screen.** Right-click the orb to enable **Link alerts** for web and file links or **Persistent stage replies** for standalone answers in Persistent mode. Both start off. Routine updates such as “Checking files” have their own **Progress alerts** switch.
+- **One card per reply.** The card leaves focus on your game and follows **Play sound**. Only a successful main task adds to the badge. Links open only when you click them.
+- **Keep it quiet.** Set **Light only** to **Always** to silence all popups and skip recaps. Exclusive full-screen games may hide the orb.
+- For **completion alerts only**, choose the completion-only option for that session under **Notifications**. You handle questions and approvals in Codex.
 - To set a **session shortcut**, press `Alt + K` on the dashboard. See the [illustrated guide](docs/GUIDE.md) and [version history](docs/RELEASE.md) in Chinese.
 
 ### Run from source

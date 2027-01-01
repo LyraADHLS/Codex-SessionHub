@@ -380,7 +380,7 @@ function preferences(keep = false) {
         .join("") +
       '</select></label><label class="check"><input id="sound" type="checkbox" ' +
       (sound ? "checked" : "") +
-      ">" + tr("任务完成或进度提醒播放提示音") + "</label>" +
+      ">" + tr("为任务完成、进度、链接和阶段回复播放提示音") + "</label>" +
       '<div class="item"><span class="grow">' + tr("对话与功能快捷键") + '</span>' +
       btn("keys", tr("设置快捷键")) +
       '</div><div class="item"><span class="grow">' + tr("消息提醒与完全退出") + '</span>' +

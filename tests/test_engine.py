@@ -209,7 +209,7 @@ class EngineTests(unittest.TestCase):
         other.orb_option(owner, "preview", True)
         other.orb_option(owner, "enabled", False)
         other.orb_option(owner, "sound", True)
-        self.assertEqual(other.floating_view.options, (False, True, True, True, True, "auto"))
+        self.assertEqual(other.floating_view.options, (False, True, True, True, True, "auto", False, False))
         current = json.loads(file.read_text(encoding="utf8"))
         self.assertEqual(current["notifications"],
                          dict(previous["notifications"], enabled=False, preview=True))
@@ -221,8 +221,27 @@ class EngineTests(unittest.TestCase):
         with patch.object(other, "save", side_effect=OSError):
             with self.assertRaises(engine.Invalid):
                 other.orb_option(owner, "sound", False)
-        self.assertEqual(other.floating_view.options, (False, True, True, True, True, "auto"))
+        self.assertEqual(other.floating_view.options, (False, True, True, True, True, "auto", False, False))
         self.assertTrue(other.profile["sound"])
+
+    def test_extra_alerts_are_opt_in_independent_and_shared_with_dashboard(self):
+        e, owner = self.e, self.user["id"]
+        e.inbox.post = Mock()
+        before = dict(e.profile["notifications"], overrides={self.one: "B"})
+        self.action("notifications", notifications=before, sound=False)
+        e.orb_option(owner, "links", True)
+        self.assertEqual(e.snapshot()["notifications"], dict(before, links=True))
+        e.orb_option(owner, "stages", True)
+        self.assertEqual(e.floating_view.options[-2:], (True, True))
+        saved = engine.Engine(self.folder)
+        saved.attach(self.user)
+        self.assertEqual(saved.profile["notifications"], dict(before, links=True, stages=True))
+        self.assertFalse(saved.profile["sound"])
+        self.action("notifications", notifications=dict(before, stages=True), sound=False)
+        self.assertEqual(e.floating_view.options[-2:], (False, True))
+        with self.assertRaises(engine.Invalid):
+            e.orb_option(owner, "stages", "on")
+        self.assertEqual(e.snapshot()["notifications"]["overrides"], {self.one: "B"})
 
     def test_orb_never_changes_completion_count_during_reading(self):
         e, tid, owner = self.e, self.one, self.user["id"]
@@ -312,7 +331,7 @@ class EngineTests(unittest.TestCase):
         e.inbox.post = Mock()
         for mode in ("always", "never", "auto"):
             e.orb_option(owner, "quiet", mode)
-            self.assertEqual(e.floating_view.options[-1], mode)
+            self.assertEqual(e.floating_view.options[5], mode)
         e.orb_option(owner, "updates", False)
         with self.assertRaises(engine.Invalid):
             e.orb_option(owner, "quiet", True)

@@ -37,6 +37,99 @@ class RecapTests(unittest.TestCase):
         self.p.check_display()
         self.p.check_display()
 
+    def extra(self, tid="x", kind=notices.LINK, seconds=6):
+        note = notices.make("demo", dict(id=tid, title=tid), kind, "summary", "turn")
+        prefs = notices.settings(dict(links=True, stages=True, seconds=seconds))
+        self.p.receive("show", (note, prefs, False))
+        return note
+
+    def test_selected_card_survives_fullscreen_polls_and_unrelated_quiet_messages(self):
+        p = self.p
+        self.show("a")
+        link = self.extra()
+        self.assertEqual(p.alert[0], link)
+        deadline = p.expires
+        self.assertTrue(deadline)
+        for _ in range(5):
+            p.check_display()
+        self.show("b", activity.QUESTION)
+        self.show("c", notices.PROGRESS)
+        self.assertEqual((p.alert[0], p.expires), (link, deadline))
+        self.assertEqual({s.tid for s in p.deferred}, {"a", "b"})
+        p.u.SetForegroundWindow.assert_not_called()
+        p._submit.assert_not_called()
+        p.click("collapse")
+        self.desktop()
+        self.assertEqual(len(p.alert[0].signals), 2)
+        self.assertEqual(p.alert[0].waiting, 1)
+
+    def test_fullscreen_separates_queued_replies_from_a_pinned_desktop_question(self):
+        p = self.p
+        self.full.return_value = False
+        question = self.show("q", activity.QUESTION)
+        stage = self.extra("s", notices.STAGE)
+        self.show("normal")
+        self.assertEqual(p.alert[0], question)
+        self.full.return_value = True
+        p.check_display()
+        self.assertEqual(p.alert[0], stage)
+        self.assertFalse(p.alerts)
+        self.assertEqual({n.tid for n in p.deferred}, {"q", "normal"})
+        self.extra("result", notices.LINK_DONE)
+        p.receive("read", ("demo", ("s", {"turn"})))
+        self.assertEqual(p.alert[0].kind, notices.LINK_DONE)
+        p.receive("read", ("demo", ("result", {"turn"})))
+        self.assertEqual(p.mode, "orb")
+        self.desktop()
+        self.assertEqual(len(p.alert[0].signals), 2)
+
+    def test_terminal_echo_updates_the_queue_label_and_preserves_active_timer(self):
+        p = self.p
+        self.full.return_value = False
+        self.show("question", activity.QUESTION)
+        link = self.extra()
+        self.assertEqual(p.layout.upcoming, (link.title, notices.LINK))
+        result = replace(link, kind=notices.LINK_DONE)
+        p.receive("promote", result)
+        self.assertEqual(p.layout.upcoming, (link.title, notices.LINK_DONE))
+        p.advance_alert()
+        self.assertEqual(p.alert[0], result)
+        p.click("collapse")
+        second = self.extra("next")
+        expires = p.expires
+        p.receive("promote", replace(second, kind=notices.LINK_DONE))
+        self.assertEqual((p.alert[0].kind, p.expires), (notices.LINK_DONE, expires))
+        self.assertFalse(p.alerts)
+
+    def test_settings_filter_active_and_queued_exceptions_and_never_reopen(self):
+        p = self.p
+        link = self.extra("x", notices.LINK)
+        self.extra("y", notices.STAGE)
+        p.receive("settings", ("demo", notices.settings(dict(stages=True))))
+        self.assertEqual(p.alert[0].kind, notices.STAGE)
+        self.assertFalse(p.alerts)
+        p.receive("settings", ("demo", notices.settings()))
+        self.assertEqual(p.mode, "orb")
+        p.receive("promote", replace(link, kind=notices.LINK_DONE))
+        self.assertFalse(p.alert)
+        self.extra("c", notices.LINK_DONE)
+        p.receive("settings", ("demo", notices.settings()))
+        p.check_display()
+        self.assertEqual(p.mode, "orb")
+        self.assertEqual({n.tid for n in p.deferred}, {"c"})
+
+    def test_special_reply_replaces_only_ordinary_cards_on_entering_fullscreen(self):
+        self.full.return_value = False
+        p = self.p
+        self.show("existing")
+        self.full.return_value = True
+        note = self.extra("s", notices.STAGE)
+        self.assertEqual(p.alert[0], note)
+        self.assertEqual({n.tid for n in p.deferred}, {"existing"})
+        p.receive("settings", ("demo", notices.settings(dict(stages=True, quiet="always"))))
+        self.assertEqual(p.mode, "orb")
+        self.assertFalse(p.deferred)
+
     def test_question_preview_respects_privacy_and_keeps_next_card_clickable(self):
         p = self.p
         self.full.return_value = False
