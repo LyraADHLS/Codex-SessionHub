@@ -1,8 +1,8 @@
 # Codex SessionHub
 
-**尚在开发中 · Under active development**　|　Windows x64　|　1.26.0 Preview 1　|　[MIT License](LICENSE)
+**已发布，按需维护 · Released, maintained as needed**　|　Windows x64　|　1.26.0　|　[MIT License](LICENSE)
 
-[简体中文](#简体中文) · [English](#english) · [预览版下载 / Releases](https://github.com/LyraADHLS/Codex-SessionHub/releases) · [更新说明 / Release notes](docs/releases/v1.26.0-preview.1.md)
+[简体中文](#简体中文) · [English](#english) · [下载 / Download](https://github.com/LyraADHLS/Codex-SessionHub/releases/latest) · [更新说明 / Release notes](docs/releases/v1.26.0.md)
 
 **一个悬浮球，跟进多个 Codex 会话。** 一眼看清哪些任务已完成、哪些对话有新提问，方便时再回复。
 
@@ -27,7 +27,7 @@ The interface supports English and Simplified Chinese. Right-click the orb to sw
 ### 快速开始
 
 1. 在 Windows 上安装 Microsoft Store 版 Codex，用 ChatGPT 账号登录并创建一个本机会话。仅安装 Codex CLI 无法运行本工具。
-2. 在 [Releases](https://github.com/LyraADHLS/Codex-SessionHub/releases) 找到标记为 **Pre-release** 的 Windows x64 ZIP，解压后运行 `CodexSessionHub.exe`。预览版未签名。若尚无安装包，可[从源码运行](#从源码运行)。
+2. 从[最新版本](https://github.com/LyraADHLS/Codex-SessionHub/releases/latest)下载文件名以 `Windows-x64.zip` 结尾的压缩包，解压后运行 `CodexSessionHub.exe`。Windows 程序未签名，也可[从源码运行](#从源码运行)。
 3. 点悬浮球 → **打开看板** → **管理对话**，勾选要跟进的会话，最多 30 个。关掉看板后，悬浮球会继续工作。
 4. 点对话名称先看最新一条回复，点 **提问与进度** 展开最近一轮。按 `Ctrl + V` 粘贴截图，`Enter` 发送，`Shift + Enter` 换行。中文选词时按回车不会发送。点蓝色链接可打开网页或本地文件。只打开你信任的链接。
 
@@ -101,7 +101,7 @@ By default, the orb glows silently in full screen. Back on the desktop, you get 
 ### Quick start
 
 1. Install the Microsoft Store version of Codex on Windows. Sign in with a ChatGPT account and start a local session. SessionHub needs the desktop app package. The Codex CLI alone is insufficient.
-2. On [Releases](https://github.com/LyraADHLS/Codex-SessionHub/releases), look for a Windows x64 ZIP marked **Pre-release**. Extract it and run `CodexSessionHub.exe`. This preview is unsigned. If the package is unavailable, [run from source](#run-from-source).
+2. Download the file ending in `Windows-x64.zip` from the [latest release](https://github.com/LyraADHLS/Codex-SessionHub/releases/latest). Extract it and run `CodexSessionHub.exe`. The Windows executable is unsigned. You can also [run from source](#run-from-source).
 3. Click the orb → **Dashboard** → **Manage sessions**. Select up to 30 sessions. Closing the dashboard leaves the orb running.
 4. Click a session for the latest reply. Select **Prompt & progress** to expand the turn. Paste a screenshot with `Ctrl + V`, send with `Enter`, or add a line break with `Shift + Enter`. While an IME is composing text, Enter does not send the draft. Blue links open web pages or local files. Only open links you trust.
 

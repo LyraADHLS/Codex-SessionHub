@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [使用手册](GUIDE.md) · [开发与构建](../CONTRIBUTING.md) · [安全反馈](../SECURITY.md)
 
-**尚在开发中 · Under active development**　[1.26.0 Preview 1 双语发布说明 / Bilingual release notes](releases/v1.26.0-preview.1.md)
+**已发布，按需维护 · Released, maintained as needed**　[1.26.0 双语发布说明 / Bilingual release notes](releases/v1.26.0.md)
 
 下方按时间倒序记录变更。早期候选版本包含已移除的功能，实际操作请以当前使用手册为准。
 
